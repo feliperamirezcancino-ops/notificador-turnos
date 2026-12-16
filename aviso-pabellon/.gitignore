@@ -1,0 +1,11 @@
+.venv/
+.env
+datos/
+__pycache__/
+*.pyc
+.env.respaldo
+respaldos/
+
+# Archivos que crea macOS
+._*
+.DS_Store

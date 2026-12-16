@@ -1,0 +1,55 @@
+# Aviso de pabellón (versión simple)
+
+Sube la **tabla quirúrgica** del día, revisa a quién le toca qué pabellón y cirugía, y envía **un correo por persona**.
+Es un proyecto independiente y más simple que `../notificador` (sin confirmaciones, versiones ni WhatsApp/SMS).
+
+## Uso
+
+```bash
+./iniciar.sh          # la primera vez instala lo necesario
+```
+Abrir en el navegador: **http://192.168.100.96:8200** (desde la red de la oficina).
+
+1. Suba el Excel de la tabla quirúrgica.
+2. La primera vez, escriba el correo de cada persona (“Correos que faltan”). Queda guardado.
+3. Revise la lista y el correo de ejemplo. En la columna **Enviar** vienen marcados todos los que se pueden enviar; desmarque a quien no quiera avisar (o use “Marcar todos” / “Desmarcar todos”). Luego marque la casilla de confirmación y presione **Enviar**: solo se envían los marcados.
+
+## Reglas
+- Un correo por persona y día con todas sus cirugías: hora estimada, pabellón, especialidad, cargo y procedimiento.
+- **Del paciente solo se usa el procedimiento**: nombre, RUT, ficha, edad y diagnóstico nunca se leen ni se guardan.
+  El Excel se procesa en memoria y no se guarda.
+- Al cirujano no se le avisa; tampoco a cargos “POR CONFIRMAR”. La parte final de la tabla (turnos de anestesia,
+  recuperación, arco C…) se muestra, pero no se incluye.
+- `2H`, `3H`… se leen como 14:00, 15:00…
+- **Revisar en la tabla** agrupa lo dudoso (horas que no calzan, nombres cruzados entre columnas B y D, equipos o cirugías sin pareja, cargos por confirmar), dice qué hizo la app y a quién afecta (⚠️ en el paso 2). Una hora dudosa se puede **corregir en la app**: los correos de ese equipo usan la hora corregida (no cambia a quien tiene horario propio, ej. “(17-20)”). También se puede elegir **qué columna vale (D por defecto, o B)** cuando hay nombres cruzados, y **escribir quién cubre un cargo “por confirmar”** (opcional; vacío = no se avisa a nadie; si la persona no tiene correo, aparece en «Correos que faltan»). Las correcciones duran mientras la página esté abierta. Bajo la tabla del paso 2 hay una simbología de los íconos (⚠️ 🟢 🔵 ⚪ 🟠).
+- No se reenvía un correo idéntico. Si se sube una tabla corregida, quien tenga cambios aparece como
+  “Cambió: enviar actualización” y su correo sale con el asunto “ACTUALIZACIÓN: …”.
+- Si se sube una planilla que ya se envió (misma fecha), la app pregunta: **mantener lo enviado** (solo pendientes
+  y cambios) o **tratarla como nueva** (todos otra vez; quienes ya la habían recibido, con asunto “CORRECCIÓN: …”).
+  Lo enviado después de elegir “como nueva” sí cuenta, para no duplicar correos.
+- “Ya enviado” queda sin marcar. Para reenviar: active **Incluir ya enviados** y presione “Marcar todos”,
+  o márquelos a mano. Todo reenvío sale con asunto “CORRECCIÓN: …”.
+- Si se corrige el correo de alguien, lo enviado a la dirección anterior no cuenta.
+
+## Correo real (por defecto: modo prueba)
+Sin archivo `.env` la app está en **modo prueba**: no envía nada y guarda los correos en `datos/bandeja_prueba.txt`.
+Para enviar de verdad: `cp .env.example .env`, complete la cuenta (Gmail necesita una *contraseña de aplicación*),
+cambie `MODO=real` y reinicie la app. El archivo `.env` contiene la contraseña: no lo comparta.
+La cuenta también se puede configurar en la app (barra lateral, “Configurar cuenta”), solo desde el mismo computador donde corre la app: se prueba la conexión y se guarda únicamente si funciona.
+Para cambiar la cuenta o la contraseña desde una terminal: `.venv/bin/python cambiar_clave.py`.
+Nombre en el encabezado (opcional): `NOMBRE_SERVICIO=Pabellón Quirúrgico Central` en `.env`.
+
+Luego use **“Enviarme una prueba”** (barra lateral): manda un solo correo a su dirección para comprobar la cuenta
+sin avisar a nadie del personal.
+
+## Archivos
+- `lector.py`: lee la tabla quirúrgica (copiado y probado desde el notificador).
+- `avisos.py`: agrupa por persona, redacta el correo y evita duplicados.
+- `correo.py`: envío SMTP o modo prueba.
+- `app.py`: la pantalla (Streamlit).
+- `datos/directorio.csv`: nombre en la tabla → correo (se puede abrir en Excel). `datos/envios.csv`: registro de envíos.
+
+## Pruebas
+```bash
+.venv/bin/python -m pytest -q
+```

@@ -1,0 +1,22 @@
+[server]
+address = "0.0.0.0"
+port = 8200
+headless = true
+maxUploadSize = 15
+
+[browser]
+# No enviar estadísticas de uso a terceros.
+gatherUsageStats = false
+
+[client]
+# Oculta el botón "Deploy" y el menú de desarrollador.
+toolbarMode = "viewer"
+
+[theme]
+# Colores sobrios (verde azulado, estilo clínico) en vez del rojo por defecto.
+primaryColor = "#0F766E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F2F6F7"
+textColor = "#1F2A33"
+borderColor = "#D6E0E3"
+baseRadius = "0.6rem"

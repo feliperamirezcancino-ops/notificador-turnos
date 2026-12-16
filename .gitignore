@@ -1,0 +1,8 @@
+# Este repositorio respalda SOLO estos dos proyectos; todo lo demás de la carpeta queda fuera.
+/*
+!/.gitignore
+!/README.md
+!/notificador/
+!/aviso-pabellon/
+._*
+.DS_Store
