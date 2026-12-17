@@ -179,10 +179,49 @@ def procedimiento_de(lineas: list[str]) -> str | None:
     return resto[0] if resto else None
 
 
-# ---- Extracción -----------------------------------------------------------------------
+# ---- Tabla del día (modelo común) --------------------------------------------------------
+#
+# El lector trabaja en dos pasos para que el Excel y el ingreso manual compartan las mismas reglas:
+#   1. leer_excel(contenido) -> "tabla del día": la estructura de la tabla (pabellones, cirugías,
+#      equipos) SIN datos del paciente. De cada cirugía solo queda el procedimiento.
+#   2. armar_datos(tabla)    -> participaciones, observaciones, vacantes y pendientes (lo que usan
+#      la revisión y los avisos). Aquí viven las reglas; el ingreso manual entrará por este paso.
+# extraer(contenido) hace ambos pasos y entrega exactamente lo mismo que antes.
+#
+# Forma de la tabla del día (todo serializable a JSON; horas como "HH:MM"):
+# {"modelo": 1, "fecha": "AAAA-MM-DD", "lugar": str|None, "no_importado": [{fila, texto}],
+#  "bloques": [{"pabellon", "especialidad_pab", "seccion",
+#               "cirugias": [{"fila", "hora_texto", "inicio", "procedimiento"}],
+#               "equipos": [{"fila", "fila_fin",
+#                            "puestos": [{"fila", "cargo", "texto", "por_confirmar",
+#                                         "personas": [{"nombre", "inicio", "termino"}]}]}],
+#               "observaciones_lectura": [{"aviso": str, "observacion": dict}]}]}
 
-def extraer(contenido: bytes) -> dict[str, Any]:
-    """Lee la tabla y devuelve SOLO datos del personal (ver docstring del módulo)."""
+MODELO = 1
+# Las cirugías ingresadas a mano no tienen fila en el Excel: se les da una fila ficticia desde aquí
+# (M-001 -> equipo en 100010, cirugía en 100011), para que las correcciones de la app las ubiquen.
+FILA_MANUAL = 100000
+
+
+def fila_manual(id_registro: str) -> int:
+    return FILA_MANUAL + int(id_registro.split("-")[1]) * 10
+
+
+def id_de_fila(fila: int) -> str | None:
+    """100011 -> 'M-001'; None si la fila es de la planilla Excel."""
+    return f"M-{(fila - FILA_MANUAL) // 10:03d}" if fila >= FILA_MANUAL else None
+
+
+def _hhmm(t: time | None) -> str | None:
+    return t.strftime("%H:%M") if t else None
+
+
+def _a_hora(texto: str | None) -> time | None:
+    return time.fromisoformat(texto) if texto else None
+
+
+def leer_excel(contenido: bytes) -> dict[str, Any]:
+    """Paso 1: lee el Excel y devuelve la tabla del día, sin datos del paciente."""
     try:
         ws = openpyxl.load_workbook(io.BytesIO(contenido), data_only=True).worksheets[0]
     except Exception as e:  # noqa: BLE001
@@ -190,76 +229,27 @@ def extraer(contenido: bytes) -> dict[str, Any]:
 
     fecha: date | None = None
     lugar: str | None = None
-    participaciones: list[dict[str, Any]] = []
-    avisos: list[str] = []
-    # Lo mismo que "avisos", pero ordenado (tipo, filas, pabellón, personas) para mostrarlo agrupado.
-    observaciones: list[dict[str, Any]] = []
-    # Cargos "por confirmar": dónde participaría quien se asigne (horas, pabellón, procedimiento), sin nombre.
-    vacantes: list[dict[str, Any]] = []
-    pendientes: list[dict[str, Any]] = []
+    bloques: list[dict[str, Any]] = []
     no_importado: list[dict[str, Any]] = []
 
     pabellon = especialidad_pab = seccion = None
-    cirugias: list[dict[str, Any]] = []
+    cirugias: list[dict[str, Any]] = []      # con sus líneas de texto mientras se lee el bloque
     equipos: list[dict[str, Any]] = []
+    obs_lectura: list[dict[str, Any]] = []   # observaciones que se detectan fila a fila
 
     def cerrar_bloque() -> None:
-        """Asocia cada cirugía con el equipo vigente y genera las participaciones."""
-        especialidad = seccion or especialidad_pab
-        anterior: time | None = None
-        for c in cirugias:
-            equipo = None
-            for e in equipos:
-                if e["fila"] <= c["fila"]:
-                    equipo = e
-            if c["inicio"] and anterior and c["inicio"] < anterior:
-                avisos.append(f"Fila {c['fila']}: la hora '{c['hora_texto']}' ({c['inicio']:%H:%M}) es anterior a la "
-                              f"cirugía previa del bloque ({anterior:%H:%M}). Revise la hora en la tabla.")
-                observaciones.append({"tipo": "hora", "filas": [c["fila"]], "pabellon": pabellon,
-                                      "hora_texto": c["hora_texto"], "hora": f"{c['inicio']:%H:%M}",
-                                      "anterior": f"{anterior:%H:%M}", "procedimiento": procedimiento_de(c["lineas"]),
-                                      "personas": [m["nombre"] for m in (equipo or {}).get("miembros", [])]})
-            anterior = c["inicio"] or anterior
-            if equipo is None:
-                avisos.append(f"Fila {c['fila']}: cirugía de las {c['hora_texto']} en {pabellon or 'pabellón sin nombre'} "
-                              "sin equipo asignado.")
-                observaciones.append({"tipo": "sin_equipo", "filas": [c["fila"]], "pabellon": pabellon,
-                                      "hora_texto": c["hora_texto"], "procedimiento": procedimiento_de(c["lineas"]),
-                                      "personas": []})
-                continue
-            equipo["usado"] = True
-            for v in equipo.get("vacantes", []):
-                vacantes.append({**v, "pabellon": pabellon, "especialidad": especialidad, "inicio": c["inicio"],
-                                 "termino": None, "hora_texto": c["hora_texto"],
-                                 "procedimiento": procedimiento_de(c["lineas"]), "sin_hora": c["inicio"] is None,
-                                 "fila_cirugia": c["fila"], "hora_de_cirugia": True})
-            for m in equipo["miembros"]:
-                participaciones.append({**m, "pabellon": pabellon, "especialidad": especialidad,
-                                        "inicio": m["inicio"] or c["inicio"], "termino": m["termino"],
-                                        "hora_texto": c["hora_texto"], "procedimiento": procedimiento_de(c["lineas"]),
-                                        "sin_hora": c["inicio"] is None,
-                                        # Para poder corregir la hora de esa cirugía desde la app:
-                                        "fila_cirugia": c["fila"], "hora_de_cirugia": m["inicio"] is None})
-        for e in equipos:
-            if e.get("usado"):
-                continue
-            # Equipo sin cirugía con hora (ej. pabellón de urgencia): usa el horario configurable.
-            esperado = "urgencia" in normalizar(f"{especialidad_pab} {seccion}")
-            if not esperado:
-                avisos.append(f"Filas {e['fila']}–{e['fila_fin']}: equipo sin cirugía con hora en {pabellon}; "
-                              "se usó el horario de turno sin hora.")
-                observaciones.append({"tipo": "equipo_sin_cirugia", "filas": list(range(e["fila"], e["fila_fin"] + 1)),
-                                      "pabellon": pabellon, "personas": [m["nombre"] for m in e["miembros"]]})
-            for v in e.get("vacantes", []):
-                vacantes.append({**v, "pabellon": pabellon, "especialidad": especialidad, "inicio": None,
-                                 "termino": None, "hora_texto": None, "procedimiento": None, "sin_hora": True,
-                                 "fila_cirugia": None, "hora_de_cirugia": False})
-            for m in e["miembros"]:
-                participaciones.append({**m, "pabellon": pabellon, "especialidad": especialidad, "inicio": m["inicio"],
-                                        "termino": m["termino"], "hora_texto": None, "procedimiento": None,
-                                        "sin_hora": True})
+        """Guarda el bloque leído (pabellón o sección) y deja SOLO el procedimiento de cada cirugía."""
+        if cirugias or equipos or obs_lectura:
+            bloques.append({
+                "pabellon": pabellon, "especialidad_pab": especialidad_pab, "seccion": seccion,
+                "cirugias": [{"fila": c["fila"], "hora_texto": c["hora_texto"], "inicio": _hhmm(c["inicio"]),
+                              "procedimiento": procedimiento_de(c["lineas"])} for c in cirugias],
+                "equipos": [{"fila": e["fila"], "fila_fin": e["fila_fin"], "puestos": e["puestos"]} for e in equipos],
+                "observaciones_lectura": list(obs_lectura),
+            })
         cirugias.clear()
         equipos.clear()
+        obs_lectura.clear()
 
     seccion_final = False
     for fila in ws.iter_rows(min_row=1, max_col=4):
@@ -297,9 +287,10 @@ def extraer(contenido: bytes) -> dict[str, Any]:
         if a:
             inicio = interpretar_hora_tabla(a)
             if inicio is None:
-                avisos.append(f"Fila {n}: hora '{a}' no reconocida; se trató como cirugía sin hora.")
-                observaciones.append({"tipo": "hora_no_reconocida", "filas": [n], "pabellon": pabellon,
-                                      "hora_texto": a, "personas": []})
+                obs_lectura.append({
+                    "aviso": f"Fila {n}: hora '{a}' no reconocida; se trató como cirugía sin hora.",
+                    "observacion": {"tipo": "hora_no_reconocida", "filas": [n], "pabellon": pabellon,
+                                    "hora_texto": a, "personas": []}})
             cirugias.append({"fila": n, "hora_texto": a, "inicio": inicio, "lineas": [b] if b else []})
         elif b and cirugias and not (":" in b and cargo_de(b.split(":")[0])):
             cirugias[-1]["lineas"].append(b)  # líneas "CARGO: NOMBRE" en B no son parte de la cirugía
@@ -308,38 +299,133 @@ def extraer(contenido: bytes) -> dict[str, Any]:
         if cargo:
             actual = equipos[-1] if equipos else None
             if actual is None or cargo == "Anestesista" or cargo in actual["cargos"]:
-                actual = {"fila": n, "fila_fin": n, "miembros": [], "cargos": set()}
+                actual = {"fila": n, "fila_fin": n, "puestos": [], "cargos": set()}
                 equipos.append(actual)
             actual["cargos"].add(cargo)
             actual["fila_fin"] = n
-            if normalizar(d) in ("por confirmar", "por definir"):
-                pendientes.append({"fila": n, "cargo": cargo, "pabellon": pabellon, "texto": d})
-                actual.setdefault("vacantes", []).append({"fila": n, "cargo": cargo})
-            for p in separar_personas(d):
-                actual["miembros"].append({"fila": n, "cargo": cargo, **p})
+            actual["puestos"].append({
+                "fila": n, "cargo": cargo, "texto": d,
+                "por_confirmar": normalizar(d) in ("por confirmar", "por definir"),
+                "personas": [{**p, "inicio": _hhmm(p["inicio"]), "termino": _hhmm(p["termino"])}
+                             for p in separar_personas(d)]})
             # En urgencias la columna B repite "CARGO: NOMBRE"; si no coincide con D, manda D.
             mb = re.match(r"^\s*([^:]+):\s*(.+)$", b)
             if mb and cargo_de(mb.group(1)) == cargo and d and normalizar(mb.group(2)) != normalizar(d):
-                avisos.append(f"Fila {n}: la columna B dice '{_texto(mb.group(2))}' como {cargo.lower()}, pero la "
-                              f"columna D dice '{d}'. Se usó la columna D.")
-                observaciones.append({"tipo": "columnas", "filas": [n], "pabellon": pabellon, "cargo": cargo,
-                                      "en_b": _texto(mb.group(2)), "en_d": d,
-                                      "personas": [p["nombre"] for p in separar_personas(d)]})
+                obs_lectura.append({
+                    "aviso": f"Fila {n}: la columna B dice '{_texto(mb.group(2))}' como {cargo.lower()}, pero la "
+                             f"columna D dice '{d}'. Se usó la columna D.",
+                    "observacion": {"tipo": "columnas", "filas": [n], "pabellon": pabellon, "cargo": cargo,
+                                    "en_b": _texto(mb.group(2)), "en_d": d,
+                                    "personas": [p["nombre"] for p in separar_personas(d)]}})
     if not seccion_final:
         cerrar_bloque()
 
     if fecha is None:
         raise ErrorTabla("No se encontró la fecha en el título de la tabla quirúrgica "
                            "(se espera, por ejemplo, 'TABLA QUIRÚRGICA MARTES 15 DE DICIEMBRE DE 2026').")
+    return {"modelo": MODELO, "fecha": fecha.isoformat(), "lugar": lugar, "bloques": bloques,
+            "no_importado": no_importado}
+
+
+def armar_datos(tabla: dict[str, Any]) -> dict[str, Any]:
+    """Paso 2: aplica las reglas a la tabla del día y arma lo que usan la revisión y los avisos."""
+    participaciones: list[dict[str, Any]] = []
+    avisos: list[str] = []
+    # Lo mismo que "avisos", pero ordenado (tipo, filas, pabellón, personas) para mostrarlo agrupado.
+    observaciones: list[dict[str, Any]] = []
+    # Cargos "por confirmar": dónde participaría quien se asigne (horas, pabellón, procedimiento), sin nombre.
+    vacantes: list[dict[str, Any]] = []
+    pendientes: list[dict[str, Any]] = []
+
+    for bloque in tabla["bloques"]:
+        pabellon, especialidad_pab, seccion = bloque["pabellon"], bloque["especialidad_pab"], bloque["seccion"]
+        especialidad = seccion or especialidad_pab
+        for o in bloque.get("observaciones_lectura", []):
+            avisos.append(o["aviso"])
+            observaciones.append(o["observacion"])
+
+        # Miembros y vacantes de cada equipo, a partir de sus puestos (cargo + persona/s).
+        equipos = []
+        for e in bloque["equipos"]:
+            miembros, vac = [], []
+            for p in e["puestos"]:
+                if p["por_confirmar"]:
+                    pendientes.append({"fila": p["fila"], "cargo": p["cargo"], "pabellon": pabellon, "texto": p["texto"]})
+                    vac.append({"fila": p["fila"], "cargo": p["cargo"]})
+                for persona in p["personas"]:
+                    miembros.append({"fila": p["fila"], "cargo": p["cargo"], "nombre": persona["nombre"],
+                                     "inicio": _a_hora(persona["inicio"]), "termino": _a_hora(persona["termino"])})
+            equipos.append({"fila": e["fila"], "fila_fin": e["fila_fin"], "miembros": miembros, "vacantes": vac,
+                            "usado": False})
+
+        # Cada cirugía usa el último equipo que empieza en su fila o antes.
+        anterior: time | None = None
+        for c in bloque["cirugias"]:
+            inicio_c = _a_hora(c["inicio"])
+            equipo = None
+            for e in equipos:
+                if e["fila"] <= c["fila"]:
+                    equipo = e
+            if inicio_c and anterior and inicio_c < anterior:
+                avisos.append(f"Fila {c['fila']}: la hora '{c['hora_texto']}' ({inicio_c:%H:%M}) es anterior a la "
+                              f"cirugía previa del bloque ({anterior:%H:%M}). Revise la hora en la tabla.")
+                observaciones.append({"tipo": "hora", "filas": [c["fila"]], "pabellon": pabellon,
+                                      "hora_texto": c["hora_texto"], "hora": f"{inicio_c:%H:%M}",
+                                      "anterior": f"{anterior:%H:%M}", "procedimiento": c["procedimiento"],
+                                      "personas": [m["nombre"] for m in (equipo or {}).get("miembros", [])]})
+            anterior = inicio_c or anterior
+            if equipo is None:
+                avisos.append(f"Fila {c['fila']}: cirugía de las {c['hora_texto']} en {pabellon or 'pabellón sin nombre'} "
+                              "sin equipo asignado.")
+                observaciones.append({"tipo": "sin_equipo", "filas": [c["fila"]], "pabellon": pabellon,
+                                      "hora_texto": c["hora_texto"], "procedimiento": c["procedimiento"],
+                                      "personas": []})
+                continue
+            equipo["usado"] = True
+            for v in equipo["vacantes"]:
+                vacantes.append({**v, "pabellon": pabellon, "especialidad": especialidad, "inicio": inicio_c,
+                                 "termino": None, "hora_texto": c["hora_texto"],
+                                 "procedimiento": c["procedimiento"], "sin_hora": inicio_c is None,
+                                 "fila_cirugia": c["fila"], "hora_de_cirugia": True})
+            for m in equipo["miembros"]:
+                participaciones.append({**m, "pabellon": pabellon, "especialidad": especialidad,
+                                        "inicio": m["inicio"] or inicio_c, "termino": m["termino"],
+                                        "hora_texto": c["hora_texto"], "procedimiento": c["procedimiento"],
+                                        "sin_hora": inicio_c is None,
+                                        # Para poder corregir la hora de esa cirugía desde la app:
+                                        "fila_cirugia": c["fila"], "hora_de_cirugia": m["inicio"] is None})
+        for e in equipos:
+            if e["usado"]:
+                continue
+            # Equipo sin cirugía con hora (ej. pabellón de urgencia): usa el horario configurable.
+            esperado = "urgencia" in normalizar(f"{especialidad_pab} {seccion}")
+            if not esperado:
+                avisos.append(f"Filas {e['fila']}–{e['fila_fin']}: equipo sin cirugía con hora en {pabellon}; "
+                              "se usó el horario de turno sin hora.")
+                observaciones.append({"tipo": "equipo_sin_cirugia", "filas": list(range(e["fila"], e["fila_fin"] + 1)),
+                                      "pabellon": pabellon, "personas": [m["nombre"] for m in e["miembros"]]})
+            for v in e["vacantes"]:
+                vacantes.append({**v, "pabellon": pabellon, "especialidad": especialidad, "inicio": None,
+                                 "termino": None, "hora_texto": None, "procedimiento": None, "sin_hora": True,
+                                 "fila_cirugia": None, "hora_de_cirugia": False})
+            for m in e["miembros"]:
+                participaciones.append({**m, "pabellon": pabellon, "especialidad": especialidad, "inicio": m["inicio"],
+                                        "termino": m["termino"], "hora_texto": None, "procedimiento": None,
+                                        "sin_hora": True})
+
     if not participaciones:
         raise ErrorTabla("La tabla quirúrgica no tiene equipos reconocibles (columnas C y D con cargo y nombre).")
 
-    def hhmm(t: time | None) -> str | None:
-        return t.strftime("%H:%M") if t else None
-
     return {
-        "formato": FORMATO, "fecha": fecha.isoformat(), "lugar": lugar,
-        "participaciones": [{**p, "inicio": hhmm(p["inicio"]), "termino": hhmm(p["termino"])} for p in participaciones],
-        "avisos": avisos, "observaciones": observaciones, "pendientes": pendientes, "no_importado": no_importado,
-        "vacantes": [{**v, "inicio": hhmm(v["inicio"])} for v in vacantes],
+        "formato": FORMATO, "fecha": tabla["fecha"], "lugar": tabla["lugar"],
+        "participaciones": [{**p, "inicio": _hhmm(p["inicio"]), "termino": _hhmm(p["termino"])} for p in participaciones],
+        "avisos": avisos, "observaciones": observaciones, "pendientes": pendientes,
+        "no_importado": tabla["no_importado"],
+        "vacantes": [{**v, "inicio": _hhmm(v["inicio"])} for v in vacantes],
     }
+
+
+def extraer(contenido: bytes) -> dict[str, Any]:
+    """Lee la tabla y devuelve SOLO datos del personal (ver docstring del módulo).
+    Es la suma de los dos pasos: leer_excel (estructura) + armar_datos (reglas)."""
+    return armar_datos(leer_excel(contenido))

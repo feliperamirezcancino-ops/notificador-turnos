@@ -14,6 +14,21 @@ Abrir en el navegador: **http://192.168.100.96:8200** (desde la red de la oficin
 2. La primera vez, escriba el correo de cada persona (“Correos que faltan”). Queda guardado.
 3. Revise la lista y el correo de ejemplo. En la columna **Enviar** vienen marcados todos los que se pueden enviar; desmarque a quien no quiera avisar (o use “Marcar todos” / “Desmarcar todos”). Luego marque la casilla de confirmación y presione **Enviar**: solo se envían los marcados.
 
+## Ingreso de información (cirugías a mano)
+Pestaña **«Ingreso de información»**: para agregar cirugías sin Excel (o además del Excel del mismo día).
+- Escriba su nombre en «¿Quién ingresa?» (queda en el historial) y elija la fecha de la tabla.
+- Formulario: pabellón (obligatorio), especialidad, hora (vacía = turno sin hora), procedimiento (opcional, **nunca
+  datos del paciente**: si parece tener RUT, ficha o edad, no se guarda) y los 6 cargos del equipo (se puede escribir
+  «ANA P. - LUIS R.», «POR CONFIRMAR» o un horario parcial «ANA P. (17-20)», igual que en la tabla).
+- Botones: **Guardar**, **Guardar y crear otra** (mantiene pabellón, especialidad y equipo), **Guardar borrador**
+  (no genera avisos) y **Limpiar**. «Copiar el equipo de la cirugía anterior» trae el equipo del mismo pabellón.
+- La revisión es al instante: posible duplicado (mismo pabellón y hora, también contra el Excel cargado; se guarda
+  solo si marca «Es otra cirugía»), persona en dos pabellones a la misma hora, cargos que faltan.
+- Lo guardado aparece en **«Enviar avisos»**: junto con el Excel del mismo día, o solo (elija el día en
+  «…o use las cirugías ingresadas a mano»). Pasa por las mismas reglas y genera los mismos correos que el Excel.
+- Se guarda en `datos/tablas/AAAA-MM-DD.json` y cada cambio en `AAAA-MM-DD.historial.jsonl` (sin datos de pacientes).
+- Editar, duplicar y eliminar llegan en la siguiente etapa.
+
 ## Reglas
 - Un correo por persona y día con todas sus cirugías: hora estimada, pabellón, especialidad, cargo y procedimiento.
 - **Del paciente solo se usa el procedimiento**: nombre, RUT, ficha, edad y diagnóstico nunca se leen ni se guardan.
@@ -43,7 +58,11 @@ Luego use **“Enviarme una prueba”** (barra lateral): manda un solo correo a 
 sin avisar a nadie del personal.
 
 ## Archivos
-- `lector.py`: lee la tabla quirúrgica (copiado y probado desde el notificador).
+- `lector.py`: lee la tabla quirúrgica en dos pasos: `leer_excel` (estructura sin datos del paciente: la «tabla del
+  día») y `armar_datos` (reglas: participaciones, observaciones, cargos por confirmar).
+- `tabla_dia.py`: guarda las cirugías ingresadas a mano y sus reglas propias (duplicados, choques de horario).
+- `ingreso.py`: la pestaña «Ingreso de información».
+- `revision.py`: «Revisar en la tabla» y la parte final ordenada.
 - `avisos.py`: agrupa por persona, redacta el correo y evita duplicados.
 - `correo.py`: envío SMTP o modo prueba.
 - `app.py`: la pantalla (Streamlit).

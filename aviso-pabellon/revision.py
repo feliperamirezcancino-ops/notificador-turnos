@@ -32,6 +32,8 @@ def _frase(texto: str | None) -> str:
 
 
 def _filas(filas: list[int]) -> str:
+    if lector.id_de_fila(filas[0]):  # cirugía ingresada a mano: no tiene fila en el Excel
+        return f"Ingresada a mano ({lector.id_de_fila(filas[0])})"
     return f"Fila {filas[0]}" if len(filas) == 1 else f"Filas {filas[0]}–{filas[-1]}"
 
 
@@ -110,7 +112,7 @@ def agrupar(datos: dict[str, Any]) -> list[dict[str, Any]]:
                                "Se trató como cirugía sin hora (horario de turno)."))
     items += _cruzadas([o for o in obs if o["tipo"] == "columnas"])
     for p in datos.get("pendientes", []):
-        items.append(_item("por_confirmar", f"Fila {p['fila']} · {p['pabellon']}",
+        items.append(_item("por_confirmar", f"{_filas([p['fila']])} · {p['pabellon']}",
                            f"{p['cargo']}: {p['texto'].lower()}.", "No hay a quién avisar.", fila_vacante=p["fila"]))
     grupos = []
     for clave, icono, nombre, informativo in GRUPOS:

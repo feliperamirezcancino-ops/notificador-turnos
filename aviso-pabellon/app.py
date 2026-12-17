@@ -18,13 +18,16 @@ import avisos
 import correo
 import interfaz
 import lector
+import ingreso
 import revision
+import tabla_dia
 
 BASE = Path(__file__).resolve().parent
 DATOS = Path(os.environ.get("AVISO_DATOS") or BASE / "datos")  # otra carpeta solo para pruebas
 DIRECTORIO = DATOS / "directorio.csv"
 ENVIOS = DATOS / "envios.csv"
 BANDEJA = DATOS / "bandeja_prueba.txt"
+TABLAS = DATOS / "tablas"  # tabla del día guardada (cirugías ingresadas a mano), sin datos de pacientes
 
 st.set_page_config(page_title="Aviso de pabellón", page_icon="📋", layout="wide")
 config = correo.leer_config()
@@ -127,29 +130,48 @@ with st.sidebar:
                 else:
                     st.warning("Está en **modo prueba**: el correo no salió; quedó en la pestaña “Correos de prueba”.")
 
-pest_enviar, pest_directorio, pest_registro, *pest_prueba = st.tabs(
-    ["Enviar avisos", "Directorio de correos", "Envíos realizados"] + (["Correos de prueba"] if modo == "prueba" else []))
+pest_enviar, pest_ingreso, pest_directorio, pest_registro, *pest_prueba = st.tabs(
+    ["Enviar avisos", "Ingreso de información", "Directorio de correos", "Envíos realizados"]
+    + (["Correos de prueba"] if modo == "prueba" else []))
 
 
 @st.cache_data(show_spinner="Leyendo la tabla…")
 def leer_tabla(contenido: bytes) -> dict:
     # El archivo se procesa en memoria y no se guarda: contiene datos de pacientes.
-    return lector.extraer(contenido)
+    # Devuelve la «tabla del día» (sin datos del paciente); las reglas se aplican con lector.armar_datos.
+    return lector.leer_excel(contenido)
 
 
 # ---- Enviar avisos --------------------------------------------------------------------
 with pest_enviar:
     archivo = st.file_uploader("Suba la tabla quirúrgica del día (Excel .xlsx)", type=["xlsx", "xlsm"])
+    tabla_excel = fecha_tabla = datos = None
     if archivo is not None:
         contenido = archivo.getvalue()
         if not lector.es_tabla_quirurgica(contenido, ".xlsx"):
             st.error("No parece una tabla quirúrgica: no se encontró el título “TABLA QUIRÚRGICA …” en las primeras filas.")
-            st.stop()
+        else:
+            try:
+                tabla_excel = leer_tabla(contenido)
+                fecha_tabla = tabla_excel["fecha"]
+            except lector.ErrorTabla as e:
+                st.error(str(e))
+    else:
+        # Sin planilla: se pueden usar las cirugías ingresadas a mano en «Ingreso de información».
+        fechas_manual = tabla_dia.fechas_con_cirugias(TABLAS)
+        if fechas_manual:
+            fecha_tabla = st.selectbox("…o use las cirugías ingresadas a mano para el día:", [None] + fechas_manual,
+                                       format_func=lambda f: "Elegir un día…" if f is None else avisos.fecha_larga(f))
+    st.session_state["tabla_excel"] = tabla_excel  # para comparar en «Ingreso de información» (sin datos del paciente)
+    manuales = []
+    if fecha_tabla:
         try:
-            datos = leer_tabla(contenido)
-        except lector.ErrorTabla as e:
+            manuales = tabla_dia.activas(tabla_dia.leer_dia(TABLAS, fecha_tabla))
+            datos = lector.armar_datos(tabla_dia.combinar(tabla_excel, fecha_tabla, manuales,
+                                                          lugar=config.get("NOMBRE_SERVICIO")))
+        except (lector.ErrorTabla, tabla_dia.ErrorTablaDia) as e:
             st.error(str(e))
-            st.stop()
+    if datos is not None:
 
         # ¿Esta planilla (misma fecha) ya se envió? Se pregunta qué hacer con quienes ya recibieron el correo.
         envios = avisos.leer_envios(ENVIOS)
@@ -193,8 +215,11 @@ with pest_enviar:
                      for n in it["personas"]}
         # Resumen de la tabla
         with st.container(border=True):
-            st.markdown(f"**Tabla del {avisos.fecha_larga(datos['fecha'])}** · {(datos.get('lugar') or '').title()}  \n"
-                        ":gray[Del paciente solo se usa el procedimiento; el archivo no se guarda.]")
+            st.markdown(" · ".join(x for x in [
+                f"**Tabla del {avisos.fecha_larga(datos['fecha'])}**", (datos.get("lugar") or "").title(),
+                f"✍️ incluye {len(manuales)} cirugía{'s' if len(manuales) != 1 else ''} ingresada"
+                f"{'s' if len(manuales) != 1 else ''} a mano" if manuales else ""] if x)
+                        + "  \n:gray[Del paciente solo se usa el procedimiento; el archivo no se guarda.]")
             m1, m2, m3, m4 = st.columns(4)
             m1.metric("Personas", len(lista))
             m2.metric("Por enviar", sum(a.estado in ("listo", "actualizacion") for a in lista))
@@ -403,6 +428,12 @@ with pest_enviar:
                         for e in errores:
                             st.error(e)
                         st.button("Actualizar estados")
+
+# ---- Ingreso de información ----------------------------------------------------------------
+with pest_ingreso:
+    ingreso.mostrar(TABLAS, st.session_state.get("tabla_excel"),
+                    [v["nombre_en_tabla"] for v in avisos.leer_directorio(DIRECTORIO).values()],
+                    desde=st.context.ip_address or "este computador")
 
 # ---- Directorio -------------------------------------------------------------------------
 with pest_directorio:

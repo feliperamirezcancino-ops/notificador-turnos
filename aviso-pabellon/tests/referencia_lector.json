@@ -1,0 +1,840 @@
+{
+ "tabla_demo": {
+  "formato": "tabla_quirurgica",
+  "fecha": "2026-12-16",
+  "lugar": "PABELLON QX. CENTRAL",
+  "participaciones": [
+   {
+    "fila": 3,
+    "cargo": "Anestesista",
+    "nombre": "DR. FUENTES",
+    "inicio": null,
+    "termino": null,
+    "pabellon": "Pabellón 6",
+    "especialidad": "URGENCIA",
+    "hora_texto": null,
+    "procedimiento": null,
+    "sin_hora": true
+   },
+   {
+    "fila": 4,
+    "cargo": "Arsenalera/o",
+    "nombre": "CRISTINA V.",
+    "inicio": null,
+    "termino": null,
+    "pabellon": "Pabellón 6",
+    "especialidad": "URGENCIA",
+    "hora_texto": null,
+    "procedimiento": null,
+    "sin_hora": true
+   },
+   {
+    "fila": 5,
+    "cargo": "Pabellonera/o",
+    "nombre": "PAULA R.",
+    "inicio": null,
+    "termino": null,
+    "pabellon": "Pabellón 6",
+    "especialidad": "URGENCIA",
+    "hora_texto": null,
+    "procedimiento": null,
+    "sin_hora": true
+   },
+   {
+    "fila": 7,
+    "cargo": "Anestesista",
+    "nombre": "DRA. NAVARRO",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "ARTROPLASTIA DE RODILLA",
+    "sin_hora": false,
+    "fila_cirugia": 7,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 8,
+    "cargo": "Enfermera/o",
+    "nombre": "LUIS R.",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "ARTROPLASTIA DE RODILLA",
+    "sin_hora": false,
+    "fila_cirugia": 7,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 9,
+    "cargo": "Arsenalera/o",
+    "nombre": "SOFÍA M.",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "ARTROPLASTIA DE RODILLA",
+    "sin_hora": false,
+    "fila_cirugia": 7,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 10,
+    "cargo": "Pabellonera/o",
+    "nombre": "TOMÁS G.",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "ARTROPLASTIA DE RODILLA",
+    "sin_hora": false,
+    "fila_cirugia": 7,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 7,
+    "cargo": "Anestesista",
+    "nombre": "DRA. NAVARRO",
+    "inicio": "17:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "5H",
+    "procedimiento": "OSTEOSÍNTESIS DE CADERA",
+    "sin_hora": false,
+    "fila_cirugia": 11,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 8,
+    "cargo": "Enfermera/o",
+    "nombre": "LUIS R.",
+    "inicio": "17:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "5H",
+    "procedimiento": "OSTEOSÍNTESIS DE CADERA",
+    "sin_hora": false,
+    "fila_cirugia": 11,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 9,
+    "cargo": "Arsenalera/o",
+    "nombre": "SOFÍA M.",
+    "inicio": "17:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "5H",
+    "procedimiento": "OSTEOSÍNTESIS DE CADERA",
+    "sin_hora": false,
+    "fila_cirugia": 11,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 10,
+    "cargo": "Pabellonera/o",
+    "nombre": "TOMÁS G.",
+    "inicio": "17:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "5H",
+    "procedimiento": "OSTEOSÍNTESIS DE CADERA",
+    "sin_hora": false,
+    "fila_cirugia": 11,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 7,
+    "cargo": "Anestesista",
+    "nombre": "DRA. NAVARRO",
+    "inicio": "14:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "2H",
+    "procedimiento": "ARTROSCOPIA DE HOMBRO",
+    "sin_hora": false,
+    "fila_cirugia": 14,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 8,
+    "cargo": "Enfermera/o",
+    "nombre": "LUIS R.",
+    "inicio": "14:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "2H",
+    "procedimiento": "ARTROSCOPIA DE HOMBRO",
+    "sin_hora": false,
+    "fila_cirugia": 14,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 9,
+    "cargo": "Arsenalera/o",
+    "nombre": "SOFÍA M.",
+    "inicio": "14:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "2H",
+    "procedimiento": "ARTROSCOPIA DE HOMBRO",
+    "sin_hora": false,
+    "fila_cirugia": 14,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 10,
+    "cargo": "Pabellonera/o",
+    "nombre": "TOMÁS G.",
+    "inicio": "14:00",
+    "termino": null,
+    "pabellon": "Pabellón 9",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "2H",
+    "procedimiento": "ARTROSCOPIA DE HOMBRO",
+    "sin_hora": false,
+    "fila_cirugia": 14,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 19,
+    "cargo": "Enfermera/o",
+    "nombre": "ELENA B.",
+    "inicio": "09:00",
+    "termino": null,
+    "pabellon": "Pabellón 15",
+    "especialidad": "CIRUGÍA GENERAL",
+    "hora_texto": "9:00H",
+    "procedimiento": "COLECISTECTOMÍA",
+    "sin_hora": false,
+    "fila_cirugia": 18,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 20,
+    "cargo": "Arsenalera/o",
+    "nombre": "DIEGO F.",
+    "inicio": "09:00",
+    "termino": null,
+    "pabellon": "Pabellón 15",
+    "especialidad": "CIRUGÍA GENERAL",
+    "hora_texto": "9:00H",
+    "procedimiento": "COLECISTECTOMÍA",
+    "sin_hora": false,
+    "fila_cirugia": 18,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 22,
+    "cargo": "Anestesista",
+    "nombre": "DR. SALAS",
+    "inicio": null,
+    "termino": null,
+    "pabellon": "Pabellón 18",
+    "especialidad": "UROLOGÍA",
+    "hora_texto": null,
+    "procedimiento": null,
+    "sin_hora": true
+   },
+   {
+    "fila": 23,
+    "cargo": "Enfermera/o",
+    "nombre": "ROCÍO A.",
+    "inicio": null,
+    "termino": null,
+    "pabellon": "Pabellón 18",
+    "especialidad": "UROLOGÍA",
+    "hora_texto": null,
+    "procedimiento": null,
+    "sin_hora": true
+   },
+   {
+    "fila": 24,
+    "cargo": "Arsenalera/o",
+    "nombre": "IGNACIO P.",
+    "inicio": null,
+    "termino": null,
+    "pabellon": "Pabellón 18",
+    "especialidad": "UROLOGÍA",
+    "hora_texto": null,
+    "procedimiento": null,
+    "sin_hora": true
+   }
+  ],
+  "avisos": [
+   "Fila 4: la columna B dice 'PAULA R.' como arsenalera/o, pero la columna D dice 'CRISTINA V.'. Se usó la columna D.",
+   "Fila 5: la columna B dice 'CRISTINA V.' como pabellonera/o, pero la columna D dice 'PAULA R.'. Se usó la columna D.",
+   "Fila 14: la hora '2H' (14:00) es anterior a la cirugía previa del bloque (17:00). Revise la hora en la tabla.",
+   "Filas 22–24: equipo sin cirugía con hora en Pabellón 18; se usó el horario de turno sin hora.",
+   "Fila 26: cirugía de las 5H en Pabellón 18 sin equipo asignado."
+  ],
+  "observaciones": [
+   {
+    "tipo": "columnas",
+    "filas": [
+     4
+    ],
+    "pabellon": "Pabellón 6",
+    "cargo": "Arsenalera/o",
+    "en_b": "PAULA R.",
+    "en_d": "CRISTINA V.",
+    "personas": [
+     "CRISTINA V."
+    ]
+   },
+   {
+    "tipo": "columnas",
+    "filas": [
+     5
+    ],
+    "pabellon": "Pabellón 6",
+    "cargo": "Pabellonera/o",
+    "en_b": "CRISTINA V.",
+    "en_d": "PAULA R.",
+    "personas": [
+     "PAULA R."
+    ]
+   },
+   {
+    "tipo": "hora",
+    "filas": [
+     14
+    ],
+    "pabellon": "Pabellón 9",
+    "hora_texto": "2H",
+    "hora": "14:00",
+    "anterior": "17:00",
+    "procedimiento": "ARTROSCOPIA DE HOMBRO",
+    "personas": [
+     "DRA. NAVARRO",
+     "LUIS R.",
+     "SOFÍA M.",
+     "TOMÁS G."
+    ]
+   },
+   {
+    "tipo": "equipo_sin_cirugia",
+    "filas": [
+     22,
+     23,
+     24
+    ],
+    "pabellon": "Pabellón 18",
+    "personas": [
+     "DR. SALAS",
+     "ROCÍO A.",
+     "IGNACIO P."
+    ]
+   },
+   {
+    "tipo": "sin_equipo",
+    "filas": [
+     26
+    ],
+    "pabellon": "Pabellón 18",
+    "hora_texto": "5H",
+    "procedimiento": "PROSTATECTOMÍA",
+    "personas": []
+   }
+  ],
+  "pendientes": [
+   {
+    "fila": 18,
+    "cargo": "Anestesista",
+    "pabellon": "Pabellón 15",
+    "texto": "POR CONFIRMAR"
+   }
+  ],
+  "no_importado": [
+   {
+    "fila": 29,
+    "texto": "ANESTESISTAS DE TURNO"
+   },
+   {
+    "fila": 30,
+    "texto": "DRA. NAVARRO - DR. FUENTES"
+   },
+   {
+    "fila": 31,
+    "texto": "TENS: MAIRA Z. - CAMILA Y. | ENFERMERA/O: | M° JOSÉ B. (-1PM) - CARLA L."
+   },
+   {
+    "fila": 32,
+    "texto": "RECUPERACIÓN DE ANESTESIA"
+   },
+   {
+    "fila": 33,
+    "texto": "ENFERMERA/O TURNO | ENFERMERA/O: | PÍA Q."
+   },
+   {
+    "fila": 34,
+    "texto": "ENFERMERA/O DIFERIDO: (11°° - 20°°) | ENFERMERA/O: | CARMEN T. - CLARA W."
+   },
+   {
+    "fila": 35,
+    "texto": "ENFERMERA/O DIF. MEDIO: (09°° - 18°°) | ENFERMERA/O: | MACARENA K."
+   },
+   {
+    "fila": 36,
+    "texto": "PABELLONES PROLONGADOS"
+   },
+   {
+    "fila": 37,
+    "texto": "ENFERMERA/O: | ////"
+   },
+   {
+    "fila": 38,
+    "texto": "DISTRIBUCIÓN AUXILIARES"
+   },
+   {
+    "fila": 39,
+    "texto": "PABELLÓN 1 AL 9 | AUX. DE SERVICIO: | ROBERTO N. - JULIA S."
+   },
+   {
+    "fila": 40,
+    "texto": "PABELLÓN 10 AL 18 | AUX. DE SERVICIO: | MARIO E."
+   }
+  ],
+  "vacantes": [
+   {
+    "fila": 18,
+    "cargo": "Anestesista",
+    "pabellon": "Pabellón 15",
+    "especialidad": "CIRUGÍA GENERAL",
+    "inicio": "09:00",
+    "termino": null,
+    "hora_texto": "9:00H",
+    "procedimiento": "COLECISTECTOMÍA",
+    "sin_hora": false,
+    "fila_cirugia": 18,
+    "hora_de_cirugia": true
+   }
+  ]
+ },
+ "tabla_avisos": {
+  "formato": "tabla_quirurgica",
+  "fecha": "2027-03-08",
+  "lugar": "PABELLON QX. CENTRAL",
+  "participaciones": [
+   {
+    "fila": 3,
+    "cargo": "Anestesista",
+    "nombre": "DRA. SOTO",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 4,
+    "cargo": "Enfermera/o",
+    "nombre": "ANA P.",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 5,
+    "cargo": "Arsenalera/o",
+    "nombre": "BRUNO D.",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 6,
+    "cargo": "Pabellonera/o",
+    "nombre": "ZOE X.",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 6,
+    "cargo": "Pabellonera/o",
+    "nombre": "ANA P.",
+    "inicio": "17:00",
+    "termino": "20:00",
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": false
+   },
+   {
+    "fila": 3,
+    "cargo": "Anestesista",
+    "nombre": "DRA. SOTO",
+    "inicio": "14:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "2H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 4,
+    "cargo": "Enfermera/o",
+    "nombre": "ANA P.",
+    "inicio": "14:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "2H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 5,
+    "cargo": "Arsenalera/o",
+    "nombre": "BRUNO D.",
+    "inicio": "14:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "2H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 6,
+    "cargo": "Pabellonera/o",
+    "nombre": "ZOE X.",
+    "inicio": "14:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "2H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 6,
+    "cargo": "Pabellonera/o",
+    "nombre": "ANA P.",
+    "inicio": "17:00",
+    "termino": "20:00",
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "2H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": false
+   },
+   {
+    "fila": 12,
+    "cargo": "Anestesista",
+    "nombre": "DRA. SOTO",
+    "inicio": null,
+    "termino": null,
+    "pabellon": "Pabellón 6",
+    "especialidad": "URGENCIA",
+    "hora_texto": null,
+    "procedimiento": null,
+    "sin_hora": true
+   }
+  ],
+  "avisos": [],
+  "observaciones": [],
+  "pendientes": [
+   {
+    "fila": 7,
+    "cargo": "Auxiliar de servicio",
+    "pabellon": "Pabellón 2",
+    "texto": "POR CONFIRMAR"
+   }
+  ],
+  "no_importado": [
+   {
+    "fila": 13,
+    "texto": "ANESTESISTAS DE TURNO"
+   },
+   {
+    "fila": 14,
+    "texto": "DRA. SOTO - DR. OTRO"
+   }
+  ],
+  "vacantes": [
+   {
+    "fila": 7,
+    "cargo": "Auxiliar de servicio",
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "inicio": "08:00",
+    "termino": null,
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 7,
+    "cargo": "Auxiliar de servicio",
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "inicio": "14:00",
+    "termino": null,
+    "hora_texto": "2H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": true
+   }
+  ]
+ },
+ "tabla_avisos_17H": {
+  "formato": "tabla_quirurgica",
+  "fecha": "2027-03-08",
+  "lugar": "PABELLON QX. CENTRAL",
+  "participaciones": [
+   {
+    "fila": 3,
+    "cargo": "Anestesista",
+    "nombre": "DRA. SOTO",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 4,
+    "cargo": "Enfermera/o",
+    "nombre": "ANA P.",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 5,
+    "cargo": "Arsenalera/o",
+    "nombre": "BRUNO D.",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 6,
+    "cargo": "Pabellonera/o",
+    "nombre": "ZOE X.",
+    "inicio": "08:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 6,
+    "cargo": "Pabellonera/o",
+    "nombre": "ANA P.",
+    "inicio": "17:00",
+    "termino": "20:00",
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": false
+   },
+   {
+    "fila": 3,
+    "cargo": "Anestesista",
+    "nombre": "DRA. SOTO",
+    "inicio": "17:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "17H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 4,
+    "cargo": "Enfermera/o",
+    "nombre": "ANA P.",
+    "inicio": "17:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "17H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 5,
+    "cargo": "Arsenalera/o",
+    "nombre": "BRUNO D.",
+    "inicio": "17:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "17H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 6,
+    "cargo": "Pabellonera/o",
+    "nombre": "ZOE X.",
+    "inicio": "17:00",
+    "termino": null,
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "17H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 6,
+    "cargo": "Pabellonera/o",
+    "nombre": "ANA P.",
+    "inicio": "17:00",
+    "termino": "20:00",
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "hora_texto": "17H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": false
+   },
+   {
+    "fila": 12,
+    "cargo": "Anestesista",
+    "nombre": "DRA. SOTO",
+    "inicio": null,
+    "termino": null,
+    "pabellon": "Pabellón 6",
+    "especialidad": "URGENCIA",
+    "hora_texto": null,
+    "procedimiento": null,
+    "sin_hora": true
+   }
+  ],
+  "avisos": [],
+  "observaciones": [],
+  "pendientes": [
+   {
+    "fila": 7,
+    "cargo": "Auxiliar de servicio",
+    "pabellon": "Pabellón 2",
+    "texto": "POR CONFIRMAR"
+   }
+  ],
+  "no_importado": [
+   {
+    "fila": 13,
+    "texto": "ANESTESISTAS DE TURNO"
+   },
+   {
+    "fila": 14,
+    "texto": "DRA. SOTO - DR. OTRO"
+   }
+  ],
+  "vacantes": [
+   {
+    "fila": 7,
+    "cargo": "Auxiliar de servicio",
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "inicio": "08:00",
+    "termino": null,
+    "hora_texto": "8:00H",
+    "procedimiento": "PROCEDIMIENTO ALFA",
+    "sin_hora": false,
+    "fila_cirugia": 3,
+    "hora_de_cirugia": true
+   },
+   {
+    "fila": 7,
+    "cargo": "Auxiliar de servicio",
+    "pabellon": "Pabellón 2",
+    "especialidad": "TRAUMATOLOGÍA",
+    "inicio": "17:00",
+    "termino": null,
+    "hora_texto": "17H",
+    "procedimiento": "PROCEDIMIENTO BETA",
+    "sin_hora": false,
+    "fila_cirugia": 8,
+    "hora_de_cirugia": true
+   }
+  ]
+ }
+}
