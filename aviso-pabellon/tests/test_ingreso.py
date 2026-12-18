@@ -94,7 +94,7 @@ def test_duplicado_con_la_planilla_excel(tmp_path):
 def test_aviso_identico_por_excel_y_a_mano(tmp_path):
     # Criterio 9: la misma cirugía, ingresada por Excel o a mano, produce exactamente el mismo correo.
     por_excel = lector.armar_datos(lector.leer_excel(excel_equivalente()))
-    tabla_dia.crear(tmp_path, FECHA, cirugia(), "X")
+    tabla_dia.crear(tmp_path, FECHA, cirugia(cirujano="DR. CIRUJANO"), "X")
     manual = tabla_dia.activas(tabla_dia.leer_dia(tmp_path, FECHA))
     a_mano = lector.armar_datos(tabla_dia.combinar(None, FECHA, manual, lugar="PABELLON QX. CENTRAL"))
     correo = lambda d: {a.clave: (a.asunto, a.cuerpo) for a in avisos.armar_avisos(d, {}, [], "prueba")}  # noqa: E731

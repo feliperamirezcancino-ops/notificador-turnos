@@ -15,9 +15,22 @@ TABLAS = {"tabla_demo": tabla_demo, "tabla_avisos": test_avisos.tabla,
           "tabla_avisos_17H": lambda: test_avisos.tabla("17H")}
 
 
+DETALLE = ("cirujano", "insumos")  # agregados el 18-12-2026: lo único que puede diferir de la referencia
+
+
+def sin_detalle(datos):
+    """El resultado sin el cirujano ni los insumos, para compararlo con la referencia anterior."""
+    datos = json.loads(json.dumps(datos, ensure_ascii=False))
+    for lista in ("participaciones", "vacantes"):
+        for x in datos.get(lista, []):
+            for k in DETALLE:
+                x.pop(k, None)
+    return datos
+
+
 @pytest.mark.parametrize("nombre", sorted(TABLAS))
 def test_resultado_identico_al_lector_anterior(nombre):
-    assert lector.extraer(TABLAS[nombre]()) == REFERENCIA[nombre]
+    assert sin_detalle(lector.extraer(TABLAS[nombre]())) == REFERENCIA[nombre]
 
 
 @pytest.mark.parametrize("nombre", sorted(TABLAS))
@@ -25,14 +38,15 @@ def test_tabla_del_dia_se_puede_guardar_y_recuperar(nombre):
     # Se guarda como JSON (etapas siguientes) y al recuperarla da exactamente los mismos avisos.
     tabla = lector.leer_excel(TABLAS[nombre]())
     recuperada = json.loads(json.dumps(tabla, ensure_ascii=False))
-    assert lector.armar_datos(recuperada) == REFERENCIA[nombre]
+    assert sin_detalle(lector.armar_datos(recuperada)) == REFERENCIA[nombre]
 
 
 def test_tabla_del_dia_no_contiene_datos_del_paciente():
     texto = json.dumps(lector.leer_excel(tabla_demo()), ensure_ascii=False)
-    for dato in ("PACIENTE FICTICIO", "11.111.111", "FICHA", "DIAGNÓSTICO", "AÑOS", "DR. CIRUJANO"):
+    for dato in ("PACIENTE FICTICIO", "11.111.111", "FICHA", "DIAGNÓSTICO", "AÑOS"):
         assert dato not in texto
     assert "ARTROPLASTIA DE RODILLA" in texto  # el procedimiento sí se conserva
+    assert "DR. CIRUJANO UNO" in texto          # y el cirujano (personal, no paciente), desde el 18-12-2026
 
 
 def test_tabla_armada_a_mano_usa_las_mismas_reglas():

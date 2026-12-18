@@ -86,10 +86,11 @@ def test_importar_guarda_sin_paciente_y_da_los_mismos_avisos(tmp_path):
     regs = tabla_dia.leer_dia(tmp_path, FECHA)["cirugias"]
     assert [r["id"] for r in regs] == ["M-001", "E-001", "E-002", "E-003", "E-004", "E-005", "E-006"]
     assert all(r["origen"] == "excel" and not r["editada"] for r in regs[1:])
-    # Nada del paciente en disco (el Excel trae nombre, RUT, ficha, edad, diagnóstico y cirujano ficticios).
+    # Nada del paciente en disco (el Excel trae nombre, RUT, ficha, edad y diagnóstico ficticios).
     texto = "".join(p.read_text(encoding="utf-8") for p in tmp_path.iterdir())
-    for dato in ("PACIENTE", "11.111.111", "FICHA", "DIAGNÓSTICO", "CIRUJANO"):
+    for dato in ("PACIENTE", "11.111.111", "FICHA", "DIAGNÓSTICO"):
         assert dato not in texto
+    assert all(r["cirujano"] == "DR. CIRUJANO" for r in regs if r.get("tipo") == "cirugia")  # el cirujano sí se guarda
     # Subir la misma planilla otra vez no cambia nada.
     version = tabla_dia.leer_dia(tmp_path, FECHA)["version"]
     assert tabla_dia.cargar_planilla(tmp_path, leer(), "copia.xlsx", QUIEN)["tipo"] == "igual"

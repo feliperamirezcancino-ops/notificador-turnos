@@ -32,8 +32,9 @@ CARGOS = tabla_dia.CARGOS_EQUIPO
 ESPECIALIDADES = ["URGENCIA", "CIRUGÍA GENERAL", "TRAUMATOLOGÍA", "UROLOGÍA", "GINECOLOGÍA", "OBSTETRICIA",
                   "CIRUGÍA VASCULAR", "NEUROCIRUGÍA", "CIRUGÍA DIGESTIVA", "COLOPROCTOLOGÍA", "CIRUGÍA DE TÓRAX",
                   "CIRUGÍA CARDIACA"]
-CAMPOS = ["ing_pab", "ing_esp", "ing_hora", "ing_proc", "ing_es_otra"] + [f"ing_eq_{i}" for i in range(len(CARGOS))]
-VISTAS = ["tabla", "nueva", "varias"]
+CAMPOS = (["ing_pab", "ing_esp", "ing_hora", "ing_proc", "ing_ciru", "ing_insumos", "ing_es_otra"]
+          + [f"ing_eq_{i}" for i in range(len(CARGOS))])
+VISTAS = ["tabla", "resumen", "nueva", "varias"]
 # Indicadores del resumen: al elegir uno se filtra la tabla.
 FILTROS = {"total": "Total", "completa": "🟢 Completas", "pendiente": "🟠 Pendientes",
            "para_revisar": "🔴 Para revisar", "excel": "📄 Desde Excel", "manual": "✍️ A mano",
@@ -60,6 +61,7 @@ def _registro_del_formulario() -> dict[str, Any]:
     return tabla_dia.normalizar_registro({
         "pabellon": ss.get("ing_pab"), "especialidad": ss.get("ing_esp"),
         "hora": hora.strftime("%H:%M") if hora else None, "procedimiento": ss.get("ing_proc"),
+        "cirujano": ss.get("ing_ciru"), "insumos": ss.get("ing_insumos"),
         "equipo": {c: ss.get(f"ing_eq_{i}") for i, c in enumerate(CARGOS)}, "es_otra": ss.get("ing_es_otra")})
 
 
@@ -88,7 +90,7 @@ def _guardar(como: str, carpeta: Path, excel: dict | None, desde: str) -> None:
                      if reg["borrador"] else
                      f"Cirugía {reg['id']} guardada. Ya aparece en «Enviar avisos» para el {_fecha_corta(_fecha())}.")
     if como == "otra":
-        _limpiar(["ing_hora", "ing_proc", "ing_es_otra"])  # se mantienen pabellón, especialidad y equipo
+        _limpiar(["ing_hora", "ing_proc", "ing_ciru", "ing_insumos", "ing_es_otra"])  # se mantienen pabellón, especialidad y equipo
     else:
         _limpiar(CAMPOS)
 
@@ -100,6 +102,8 @@ def _abrir_edicion(reg: dict[str, Any]) -> None:
     ss["ing_esp"] = reg.get("especialidad")
     ss["ing_hora"] = time.fromisoformat(reg["hora"]) if reg.get("hora") else None
     ss["ing_proc"] = reg.get("procedimiento")
+    ss["ing_ciru"] = reg.get("cirujano")
+    ss["ing_insumos"] = reg.get("insumos")
     ss["ing_es_otra"] = bool(reg.get("es_otra"))
     for i, c in enumerate(CARGOS):
         ss[f"ing_eq_{i}"] = (reg.get("equipo") or {}).get(c) or None
@@ -289,7 +293,7 @@ def _filas_del_dia(dia: dict[str, Any], excel: dict | None) -> list[dict[str, An
             "hora_txt": _hora_txt(r.get("hora"), r.get("hora_texto")), "origen_txt": origen_txt,
             "mod_txt": mod_txt, "mod_cuando": mod_cuando, "registro": r,
             "buscar": lector.normalizar(" ".join([r["id"], r.get("procedimiento") or "", r.get("especialidad") or "",
-                                                  *equipo.values()])),
+                                                  r.get("cirujano") or "", r.get("insumos") or "", *equipo.values()])),
         })
     return filas
 
@@ -314,7 +318,8 @@ def _a_tabla(filas: list[dict[str, Any]], con_pabellon: bool = True) -> pd.DataF
     return pd.DataFrame([{
         "ID": f["id"],
         **({"Pabellón": _pab_txt(f["pab"]) + (f" · {f['esp']}" if f["esp"] else "")} if con_pabellon else {}),
-        "Hora": f["hora_txt"], "Procedimiento": f["proc"] or "—", "Equipo": f"{f['equipo_n']} de 6",
+        "Hora": f["hora_txt"], "Procedimiento": f["proc"] or "—", "Cirujano/a": f["registro"].get("cirujano") or "—",
+        "Equipo": f"{f['equipo_n']} de 6",
         "Estado": tabla_dia.ESTADOS[f["estado"]], "Origen": f["origen_txt"], "Modificada": f["mod_txt"],
     } for f in filas])
 
@@ -324,6 +329,7 @@ def _a_excel(filas: list[dict[str, Any]]) -> bytes:
     df = pd.DataFrame([{
         "ID": f["id"], "Origen": f["origen_txt"].split(" ", 1)[1], "Pabellón": f["pab"], "Especialidad": f["esp"] or "",
         "Hora": f["hora"] or "Turno", "Procedimiento": f["proc"] or "",
+        "Cirujano/a": f["registro"].get("cirujano") or "", "Insumos": f["registro"].get("insumos") or "",
         **{c: (f["registro"].get("equipo") or {}).get(c, "") for c in CARGOS},
         "Estado": tabla_dia.ESTADOS[f["estado"]].split(" ", 1)[1],
     } for f in filas])
@@ -374,20 +380,24 @@ def _vista_tabla(carpeta: Path, dia: dict[str, Any], excel: dict | None, desde: 
     filtro = st.segmented_control("Resumen (elija uno para filtrar)", list(FILTROS), key="ing_filtro", required=True,
                                   format_func=lambda k: f"{FILTROS[k]} · {conteo[k]}")
 
-    c1, c2, c3, c4 = st.columns([2.2, 1.7, 1.4, 1.4], vertical_alignment="bottom")
-    buscar = c1.text_input("Buscar", key="ing_buscar", placeholder="Persona, procedimiento o ID")
+    c1, c2, c3, c4 = st.columns([2, 1.5, 1.3, 2.1], vertical_alignment="bottom")
+    buscar = c1.text_input("Buscar", key="ing_buscar", placeholder="Persona, procedimiento, cirujano/a o ID")
     opciones_pab = tabla_dia.PABELLONES + sorted({str(f["pab"]) for f in filas if not isinstance(f["pab"], int)})
     pabs = c2.multiselect("Pabellón", opciones_pab, key="ing_f_pab", placeholder="Todos", format_func=_pab_txt)
     ss.setdefault("ing_orden", ORDENES[0])
     orden = c3.selectbox("Ordenar por", ORDENES, key="ing_orden")
     ss.setdefault("ing_modo", "Tabla")
-    modo = c4.segmented_control("Vista", ["Tabla", "Por pabellón"], key="ing_modo", required=True)
+    modo = c4.segmented_control("Vista", ["Tabla", "Desplegable", "Por pabellón"], key="ing_modo", required=True,
+                                help="«Desplegable»: presione una cirugía para ver hacia abajo todo lo ingresado.")
 
     mostradas = _filtrar(filas, filtro, pabs, buscar, orden)
     if not mostradas:
         st.info("Ninguna cirugía coincide con el resumen, el pabellón o la búsqueda elegidos.")
         return
 
+    if modo == "Desplegable":
+        _vista_desplegable(carpeta, dia, excel, desde, mostradas)
+        return
     if modo == "Por pabellón":
         grupos: dict[Any, list] = {}
         for f in _ordenar(mostradas, "Pabellón y hora"):
@@ -444,6 +454,11 @@ def _acciones(carpeta: Path, excel: dict | None, desde: str, seleccion: list[dic
         st.caption("Las filas de la planilla Excel por ahora solo se pueden ver, duplicar y exportar: para cambiarlas, "
                    "corrija la planilla y vuelva a cargarla en «Enviar avisos».")
 
+    _confirmar_eliminar(carpeta, desde)
+
+
+def _confirmar_eliminar(carpeta: Path, desde: str) -> None:
+    ss = st.session_state
     if ids := ss.get("ing_confirmar"):
         with st.container(border=True):
             st.warning(f"¿Eliminar {_plural(len(ids), 'cirugía')} ({', '.join(ids)})? Dejarán de generar avisos. "
@@ -451,6 +466,120 @@ def _acciones(carpeta: Path, excel: dict | None, desde: str, seleccion: list[dic
             botones = st.container(horizontal=True, gap="small")
             botones.button("Sí, eliminar", type="primary", on_click=_eliminar, args=(carpeta, ids, desde))
             botones.button("Cancelar", key="ing_cancelar_eliminar", on_click=lambda: ss.pop("ing_confirmar", None))
+
+
+# ---- Vista desplegable y Resumen del día ------------------------------------------------------
+
+def _equipo_md(r: dict[str, Any], separador: str = "  \n") -> str:
+    """El equipo cargo por cargo; lo que falta, en ámbar."""
+    lineas = []
+    for cargo in CARGOS:
+        texto = (r.get("equipo") or {}).get(cargo, "")
+        if tabla_dia._personas(texto):
+            lineas.append(f"{cargo}: {_md(texto)}")
+        else:
+            lineas.append(f"{cargo}: :orange[**{_md(texto) if texto else 'Falta'}**]")
+    return separador.join(lineas)
+
+
+def _detalle_md(r: dict[str, Any]) -> str:
+    """Cirujano/a e insumos (lo que va bajo cada cirugía en los correos)."""
+    return (f"Cirujano/a: {_md(r.get('cirujano')) if r.get('cirujano') else ':gray[—]'}"
+            f"  \nInsumos: {_md(r.get('insumos')) if r.get('insumos') else ':gray[—]'}")
+
+
+def _problemas_de(f: dict[str, Any], excel: dict | None, ctx: tuple) -> list[str]:
+    if f["estado"] == "eliminada":
+        return []
+    if f["guardada"]:
+        return [p["texto"] for p in tabla_dia.problemas(f["registro"], *ctx) if not p["revisado"]]
+    return tabla_dia.problemas_excel(f["registro"], excel)
+
+
+def _vista_desplegable(carpeta: Path, dia: dict[str, Any], excel: dict | None, desde: str,
+                       mostradas: list[dict[str, Any]]) -> None:
+    """Una fila por cirugía; al presionarla se despliega hacia abajo todo lo ingresado y sus acciones."""
+    ss = st.session_state
+    todas = st.toggle("Desplegar todas", key="ing_desplegar_todas")
+    ctx = tabla_dia.contexto(dia, excel)
+    # La clave cambia con el interruptor: así todas las filas se abren (o cierran) de una vez.
+    with st.container(key=f"ing_despl_{int(todas)}"):
+        for f in mostradas:
+            r = f["registro"]
+            etiqueta = (f"**{f['id']}** · {_pab_txt(f['pab'])} · {_md(f['hora_txt'])} · "
+                        f"{_md(f['proc']) if f['proc'] else 'Sin procedimiento'} — {tabla_dia.ESTADOS[f['estado']]}")
+            with st.expander(etiqueta, expanded=todas):
+                izq, der = st.columns([1.2, 1], gap="large")
+                izq.markdown(f"**Cirugía**  \nEspecialidad: {_md(f['esp']) if f['esp'] else ':gray[—]'}  \n"
+                             + _detalle_md(r))
+                izq.caption(f"{f['origen_txt']}" + (f" · modificada {_md(f['mod_txt'])}" if f["guardada"] else ""))
+                der.markdown(f"**Equipo** ({f['equipo_n']} de 6)  \n" + _equipo_md(r))
+                for t in _problemas_de(f, excel, ctx):
+                    st.warning(_md(t))
+                if ss.get("ing_confirmar") == [f["id"]]:
+                    _confirmar_eliminar(carpeta, desde)
+                    continue
+                botones = st.container(horizontal=True, gap="small")
+                editable = f["guardada"] and f["estado"] != "eliminada"
+                if f["estado"] == "eliminada":
+                    botones.button("↩️ Recuperar", key=f"ing_d_rec_{f['id']}", on_click=_recuperar,
+                                   args=(carpeta, [f["id"]], excel, desde))
+                else:
+                    botones.button("✏️ Editar", key=f"ing_d_edit_{f['id']}", disabled=not editable,
+                                   on_click=_abrir_edicion, args=(r,))
+                    botones.button("⧉ Duplicar", key=f"ing_d_dup_{f['id']}", on_click=_duplicar,
+                                   args=(carpeta, [f], desde))
+                    botones.button("🗑️ Eliminar", key=f"ing_d_del_{f['id']}", disabled=not editable,
+                                   on_click=ss.update, kwargs={"ing_confirmar": [f["id"]]})
+                if f["guardada"]:
+                    st.caption("Historial completo: vista «Tabla», marcando esta fila.")
+
+
+def _vista_resumen(dia: dict[str, Any], excel: dict | None) -> None:
+    """Resumen del día para revisar de un vistazo: totales y, por pabellón, cada cirugía con su detalle y su
+    equipo. Solo lectura (para cambiar algo, use «Cirugías del día»)."""
+    filas = _filas_del_dia(dia, excel)
+    if not filas:
+        st.info(f"Todavía no hay cirugías para el {_fecha_corta(_fecha())}.")
+        return
+    conteo = _conteo(filas)
+    try:
+        datos = lector.armar_datos(tabla_dia.tabla_para_avisos(dia, tabla_excel=excel))
+        personas = str(len({lector.clave_alias(p["nombre"]) for p in datos["participaciones"]}))
+        por_confirmar = str(len(datos["pendientes"]))
+    except lector.ErrorTabla:
+        personas = por_confirmar = "—"
+    if st.session_state.get("ing_movil"):  # en el teléfono, los totales en una línea (6 bloques serían muy largos)
+        st.markdown(f"**{conteo['total']}** cirugías · 🟢 {conteo['completa']} · 🟠 {conteo['pendiente']} · "
+                    f"🔴 {conteo['para_revisar']}  \n**{personas}** personas con aviso · ⏳ {por_confirmar} por confirmar")
+    else:
+        m = st.columns(6)
+        m[0].metric("Cirugías", conteo["total"])
+        m[1].metric("🟢 Completas", conteo["completa"])
+        m[2].metric("🟠 Pendientes", conteo["pendiente"])
+        m[3].metric("🔴 Para revisar", conteo["para_revisar"])
+        m[4].metric("Personas con aviso", personas, help="Personas distintas que reciben correo por este día.")
+        m[5].metric("⏳ Por confirmar", por_confirmar, help="Cargos que dicen «por confirmar»: no hay a quién avisar.")
+
+    vivas = _ordenar([f for f in filas if f["estado"] != "eliminada"], "Pabellón y hora")
+    grupos: dict[Any, list] = {}
+    for f in vivas:
+        grupos.setdefault(f["pab"], []).append(f)
+    for pab, fs in grupos.items():
+        esp = sorted({f["esp"] for f in fs if f["esp"]})
+        with st.container(border=True):
+            st.markdown(f"#### {_pab_txt(pab)}" + (f" · {_md(', '.join(esp))}" if esp else "")
+                        + f" — {_plural(len(fs), 'cirugía')}")
+            for f in fs:
+                st.markdown(f"**{_md(f['hora_txt'])} · {_md(f['proc']) if f['proc'] else 'Sin procedimiento'}** — "
+                            f"{tabla_dia.ESTADOS[f['estado']]} · :gray[{f['id']}]  \n" + _detalle_md(f["registro"]))
+                st.markdown(_equipo_md(f["registro"], " · "))
+    if conteo["eliminada"]:
+        st.caption(f"No se muestran {_plural(conteo['eliminada'], 'cirugía eliminada', 'cirugías eliminadas')} "
+                   "(están en «Cirugías del día» › «🗑️ Eliminadas»).")
+    st.download_button(f"⬇️ Descargar el resumen en Excel ({len(vivas)})", data=_a_excel(vivas),
+                       file_name=f"resumen_{_fecha()}.xlsx", on_click="ignore",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 def _md(texto: Any) -> str:
@@ -523,7 +652,9 @@ def _detalle(carpeta: Path, f: dict[str, Any], dia: dict[str, Any], excel: dict 
             st.markdown("**Ubicación y cirugía**")
             st.markdown(f"Pabellón: {_pab_txt(f['pab'])}" + (f" · {_md(f['esp'])}" if f["esp"] else "")
                         + f"  \nHora: {_md(f['hora_txt']) if f['hora'] else 'turno sin hora'}"
-                        + f"  \nProcedimiento: {_md(f['proc']) if f['proc'] else '—'}")
+                        + f"  \nProcedimiento: {_md(f['proc']) if f['proc'] else '—'}"
+                        + f"  \nCirujano/a: {_md(f['registro'].get('cirujano') or '—')}"
+                        + f"  \nInsumos: {_md(f['registro'].get('insumos') or '—')}")
 
             st.markdown(f"**Equipo** ({f['equipo_n']} de 6)")
             lineas = []
@@ -608,6 +739,14 @@ def _vista_formulario(carpeta: Path, dia: dict[str, Any], excel: dict | None, no
         st.button("Copiar el equipo de la cirugía anterior de este pabellón", disabled=not ss.get("ing_pab"),
                   on_click=_copiar_equipo, args=(carpeta, excel))
 
+        st.markdown("**4 · Detalle de la cirugía**")
+        st.text_input("Cirujano/a (opcional)", key="ing_ciru", placeholder="Ej. DR. PÉREZ",
+                      help="Va en el correo de todo el equipo. No se le envía aviso al cirujano/a.")
+        st.text_area("Insumos y equipamiento (opcional)", key="ing_insumos", height=80,
+                     placeholder="Ej. Caja laparoscopía N°2 - Torre de video - Bipolar",
+                     help="Cajas, equipos y materiales. Nunca datos de salud del paciente: en vez de «alergia al "
+                          "látex», escriba «Insumos libres de látex».")
+
         reg = _registro_del_formulario()
         if editando:
             reg["id"] = editando["id"]  # para no compararla consigo misma
@@ -629,7 +768,8 @@ def _vista_formulario(carpeta: Path, dia: dict[str, Any], excel: dict | None, no
         else:
             botones.button("Guardar", type="primary", on_click=_guardar, args=("guardar", *args))
             botones.button("Guardar y crear otra", on_click=_guardar, args=("otra", *args),
-                           help="Mantiene el pabellón, la especialidad y el equipo; limpia la hora y el procedimiento.")
+                           help="Mantiene el pabellón, la especialidad y el equipo; limpia la hora, el procedimiento "
+                                "y el detalle.")
             botones.button("Guardar borrador", on_click=_guardar, args=("borrador", *args),
                            help="Queda guardada pero no genera avisos hasta completarla.")
             botones.button("Limpiar", on_click=_limpiar, args=(CAMPOS,))
@@ -749,6 +889,8 @@ def _tarjeta(f: dict[str, Any], motivo: str | None) -> None:
     with st.container(border=True):
         st.markdown(f"**{_pab_txt(f['pab'])} · {_md(f['hora_txt'])}** — {tabla_dia.ESTADOS[f['estado']]}")
         st.markdown(_md(f["proc"]) if f["proc"] else ":gray[Sin procedimiento]")
+        if f["registro"].get("cirujano"):
+            st.caption(f"Cirujano/a: {_md(f['registro']['cirujano'])}")
         st.caption(f"Equipo {f['equipo_n']} de 6 · {f['origen_txt']} · {f['id']}")
         if motivo:
             st.caption(f"⚠️ {_md(motivo)}")
@@ -934,6 +1076,13 @@ def _mostrar(carpeta: Path, tabla_excel: dict | None, nombres_directorio: list[s
     ss = st.session_state
     if "ing_fecha" not in ss:
         ss["ing_fecha"] = date.fromisoformat(tabla_excel["fecha"]) if tabla_excel else date.today()
+    # Al subir una planilla nueva (de cualquier día) se pasa a su fecha, salvo que se esté editando una cirugía.
+    # Va antes del selector de fecha: después de dibujarlo, Streamlit no deja cambiar su valor.
+    if tabla_excel and ss.get("ing_planilla_vista") != (h := tabla_dia.huella(tabla_excel)):
+        ss["ing_planilla_vista"] = h
+        if not ss.get("ing_editando") and tabla_excel["fecha"] != _fecha():
+            ss["ing_fecha"] = date.fromisoformat(tabla_excel["fecha"])
+            ss.pop("ing_vista", None)
 
     c_quien, c_fecha, c_nota = st.columns([2, 1.3, 2.5], vertical_alignment="bottom")
     c_quien.text_input("¿Quién ingresa? *", key="ing_quien", placeholder="Su nombre",
@@ -977,18 +1126,20 @@ def _mostrar(carpeta: Path, tabla_excel: dict | None, nombres_directorio: list[s
             ss["ing_vista"] = "tabla"
     ss.setdefault("ing_vista", "tabla" if n_dia else "nueva")
     editando = ss.get("ing_editando")
-    etiquetas = {"tabla": f"📋 Cirugías del día ({n_dia})",
+    etiquetas = {"tabla": f"📋 Cirugías del día ({n_dia})", "resumen": "🧾 Resumen del día",
                  "nueva": f"✏️ Editar {editando['id']}" if editando else "＋ Nueva cirugía",
                  "varias": "📥 Agregar varias (pegar desde Excel)"}
     movil = ss.get("ing_movil")
     if movil and ss.get("ing_vista") == "varias":
         ss["ing_vista"] = "tabla"  # pegar desde Excel no se ofrece en el celular
-    vista = st.segmented_control("Qué desea hacer", ["tabla", "nueva"] if movil else VISTAS, key="ing_vista",
+    vista = st.segmented_control("Qué desea hacer", ["tabla", "resumen", "nueva"] if movil else VISTAS, key="ing_vista",
                                  required=True, format_func=etiquetas.get, label_visibility="collapsed")
     if vista == "nueva":
         _vista_formulario(carpeta, dia, excel, nombres_directorio, desde)
     elif vista == "varias":
         _vista_varias(carpeta, dia, excel, desde)
+    elif vista == "resumen":
+        _vista_resumen(dia, excel)
     elif movil:
         _vista_tarjetas(carpeta, dia, excel, desde)
     else:

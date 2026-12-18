@@ -62,8 +62,12 @@ def test_un_correo_por_persona_sin_datos_del_paciente(rutas):
     assert "• 14:00 · Pabellón 2 · Traumatología · Enfermera/o · Procedimiento beta" in ana.cuerpo
     assert ana.cuerpo.count("17:00–20:00 (tramo)") == 1
     todo = json.dumps([a.cuerpo for a in lista.values()], ensure_ascii=False) + json.dumps(datos, ensure_ascii=False)
-    for prohibido in ("11.111.111", "FICHA", "AÑOS", DIAGNOSTICO, "ALERGIA", "CIRUJANO"):
+    for prohibido in ("11.111.111", "FICHA", "AÑOS", DIAGNOSTICO, "ALERGIA"):
         assert prohibido not in todo, prohibido
+    # El cirujano va bajo su cirugía (no recibe aviso); la alerta clínica «***…***» nunca se toma como insumo.
+    assert ("• 08:00 · Pabellón 2 · Traumatología · Enfermera/o · Procedimiento alfa\n"
+            "   Cirujano/a: Dr. Cirujano Ficticio") in ana.cuerpo
+    assert "Insumos:" not in ana.cuerpo
     assert "Turno (sin hora en la tabla) · Pabellón 6 · Urgencia · Anestesista" in lista["DRA. SOTO"].cuerpo
     assert lista["BRUNO D."].estado == "sin_correo"
 

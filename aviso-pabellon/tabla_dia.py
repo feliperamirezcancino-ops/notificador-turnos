@@ -125,6 +125,8 @@ def normalizar_registro(datos: dict[str, Any]) -> dict[str, Any]:
         "especialidad": " ".join(str(datos.get("especialidad") or "").split()).upper() or None,
         "hora": hora,
         "procedimiento": " ".join(str(datos.get("procedimiento") or "").split()) or None,
+        "cirujano": " ".join(str(datos.get("cirujano") or "").split()).upper() or None,
+        "insumos": " ".join(str(datos.get("insumos") or "").split()) or None,
         "equipo": {c: limpiar_nombre((datos.get("equipo") or {}).get(c)) for c in CARGOS_EQUIPO},
         "es_otra": bool(datos.get("es_otra")),
         "borrador": bool(datos.get("borrador")),
@@ -173,6 +175,12 @@ def validar(reg: dict[str, Any], cirugias_dia: list[dict[str, Any]],
     if reg.get("procedimiento") and lector.LINEA_PACIENTE.search(reg["procedimiento"]):
         errores.append("El procedimiento parece tener datos del paciente (RUT, ficha o edad). "
                        "Escriba solo el nombre del procedimiento.")
+    if reg.get("cirujano") and lector.LINEA_PACIENTE.search(reg["cirujano"]):
+        errores.append("El campo cirujano/a parece tener datos del paciente. Escriba solo el nombre del cirujano/a.")
+    if reg.get("insumos") and (lector.SALUD_PACIENTE.search(lector.normalizar(reg["insumos"]))
+                               or lector.LINEA_PACIENTE.search(reg["insumos"])):
+        errores.append("Los insumos parecen tener datos de salud del paciente (alergia, aislamiento, infección…). "
+                       "Escriba solo los materiales, por ejemplo «Insumos libres de látex».")
 
     otras = [r for r in cirugias_dia if r.get("id") != reg.get("id") and not r.get("eliminada") and not r.get("borrador")]
     cir_excel, partes_excel = ocupacion if ocupacion is not None else _ocupacion_excel(tabla_excel)
@@ -303,7 +311,7 @@ def _buscar(dia: dict[str, Any], id_registro: str) -> dict[str, Any]:
 def _cambios(actual: dict[str, Any], nuevo: dict[str, Any]) -> dict[str, list]:
     """Campo -> [antes, después]; el equipo se compara cargo por cargo para que el historial se lea fácil."""
     cambios: dict[str, list] = {}
-    for campo in ("pabellon", "especialidad", "hora", "procedimiento", "es_otra", "borrador"):
+    for campo in ("pabellon", "especialidad", "hora", "procedimiento", "cirujano", "insumos", "es_otra", "borrador"):
         if actual.get(campo) != nuevo.get(campo):
             cambios[campo] = [actual.get(campo), nuevo.get(campo)]
     for cargo in CARGOS_EQUIPO:
@@ -478,7 +486,7 @@ def problemas_excel(fila: dict[str, Any], tabla_excel: dict[str, Any] | None,
     for o in obs:
         # Lo que es de la cirugía (su hora, que no tenga equipo) se ve solo en su propia fila; lo que es del
         # equipo (nombres cruzados, equipo sin cirugía), en todas las cirugías que usan ese equipo.
-        if o["tipo"] in ("hora", "hora_no_reconocida", "sin_equipo"):
+        if o["tipo"] in ("hora", "hora_no_reconocida", "sin_equipo", "insumos_omitidos"):
             if fila.get("fila") not in o.get("filas", []) and fila.get("fila_excel") not in o.get("filas", []):
                 continue
         elif not set(o.get("filas", [])).intersection(fila["filas"]):
@@ -490,6 +498,9 @@ def problemas_excel(fila: dict[str, Any], tabla_excel: dict[str, Any] | None,
             textos.append(f"La hora «{o['hora_texto']}» no se reconoció: se trató como turno sin hora.")
         elif o["tipo"] == "sin_equipo":
             textos.append("La cirugía no tiene equipo asignado: nadie recibe aviso por ella.")
+        elif o["tipo"] == "insumos_omitidos":
+            textos.append("La línea de insumos de la planilla parece traer datos de salud del paciente: no se guardó. "
+                          "Si hace falta, edite la cirugía y escriba solo los materiales.")
         elif o["tipo"] == "equipo_sin_cirugia":
             textos.append("Hay un equipo sin una cirugía con hora: se le avisa con el horario de turno sin hora.")
         elif o["tipo"] == "columnas":
@@ -503,6 +514,7 @@ def problemas_excel(fila: dict[str, Any], tabla_excel: dict[str, Any] | None,
 
 # Campos que puede tocar un cambio del historial. "equipo.Cargo" es un cargo del equipo.
 NOMBRES_CAMPO = {"pabellon": "Pabellón", "especialidad": "Especialidad", "hora": "Hora", "procedimiento": "Procedimiento",
+                 "cirujano": "Cirujano/a", "insumos": "Insumos",
                  "es_otra": "Es otra cirugía", "borrador": "Borrador", "eliminada": "Eliminada",
                  "revisados": "Problemas revisados", "editada": "Editada en la app"}
 
@@ -837,7 +849,8 @@ def filas_excel(tabla_excel: dict[str, Any] | None) -> list[dict[str, Any]]:
                 usados.add(e["fila"])
             filas.append({"id": f"Fila {c['fila']}", "fila": c["fila"], "pabellon": pab, "tipo": "cirugia",
                           "especialidad": b.get("seccion") or b.get("especialidad_pab"), "hora": c["inicio"],
-                          "hora_texto": c["hora_texto"], "procedimiento": c["procedimiento"], "equipo": equipo_de(e),
+                          "hora_texto": c["hora_texto"], "procedimiento": c["procedimiento"],
+                          "cirujano": c.get("cirujano"), "insumos": c.get("insumos"), "equipo": equipo_de(e),
                           "origen": "excel", "sin_equipo_asignado": e is None,
                           "filas": [c["fila"], *(range(e["fila"], e["fila_fin"] + 1) if e else [])]})
         for e in b["equipos"]:
@@ -916,7 +929,8 @@ def a_bloques(cirugias: list[dict[str, Any]]) -> list[dict[str, Any]]:
         bloques.append({
             "pabellon": _nombre_pab(r["pabellon"]), "especialidad_pab": r.get("especialidad"), "seccion": None,
             "cirugias": [{"fila": base + 1, "hora_texto": r.get("hora") or "", "inicio": r.get("hora"),
-                          "procedimiento": r.get("procedimiento")}],
+                          "procedimiento": r.get("procedimiento"), "cirujano": r.get("cirujano"),
+                          "insumos": r.get("insumos")}],
             "equipos": [{"fila": base, "fila_fin": base, "puestos": puestos}] if puestos else [],
             "observaciones_lectura": [],
         })
@@ -1002,7 +1016,8 @@ def huella(tabla: dict[str, Any]) -> str:
 
 def _contenido(f: dict[str, Any]) -> tuple:
     # Lo que se compara entre dos versiones de la misma fila (la hora ya es parte de la clave).
-    return (f.get("especialidad"), f.get("procedimiento"), tuple(sorted((f.get("equipo") or {}).items())))
+    return (f.get("especialidad"), f.get("procedimiento"), f.get("cirujano"), f.get("insumos"),
+            tuple(sorted((f.get("equipo") or {}).items())))
 
 
 def _desde_planilla(f: dict[str, Any]) -> dict[str, Any]:

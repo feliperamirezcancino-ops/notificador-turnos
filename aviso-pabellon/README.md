@@ -44,8 +44,10 @@ Pestaña **«Ingreso de información»**: para agregar cirugías sin Excel (o ad
   celular» la activa o desactiva si el teléfono no se reconoce. El paquete para Windows atiende solo al mismo
   computador, así que no sirve para el celular.
 - **Cirugías del día**: todas las del día, a mano y de la planilla guardada. Arriba, un resumen que filtra al hacer clic (Total, Completas, Pendientes, Para revisar,
-  Desde Excel, A mano, Borradores, Eliminadas); además buscador (persona, procedimiento o ID), filtro por pabellón,
-  orden y vista «Tabla» o «Por pabellón». Marque filas para:
+  Desde Excel, A mano, Borradores, Eliminadas); además buscador (persona, procedimiento, cirujano/a o ID), filtro por
+  pabellón, orden y vista «Tabla», «Desplegable» o «Por pabellón». En «Desplegable», al presionar una cirugía se
+  despliega hacia abajo todo lo ingresado (cirujano/a, insumos, equipo, problemas) con sus botones; «Desplegar
+  todas» las abre de una vez. En «Tabla», marque filas para:
   - **Editar** (una a la vez, en el formulario). Si otra persona la cambió mientras usted editaba, no se pisan
     sus cambios: se avisa y hay que volver a abrirla.
   - **Duplicar**: la copia queda como **borrador** (no genera avisos repetidos) hasta que le cambie la hora o el
@@ -59,13 +61,22 @@ Pestaña **«Ingreso de información»**: para agregar cirugías sin Excel (o ad
   **historial** (quién, cuándo y qué cambió) con **«Deshacer»** por cambio. Deshacer nunca borra historia: anota un
   cambio nuevo, que también se puede deshacer. Si esos datos se volvieron a cambiar después, hay que deshacer
   primero lo más reciente; si al deshacer quedaría igual a otra cirugía, queda como borrador.
+- **Resumen del día**: totales (cirugías, completas, pendientes, para revisar, personas con aviso, cargos por
+  confirmar) y, por pabellón, cada cirugía con su cirujano/a, insumos y equipo. Se puede descargar en Excel.
+- **Detalle de la cirugía** (opcional, sección 4 del formulario): **Cirujano/a** e **Insumos y equipamiento**
+  (cajas, equipos, materiales). Van en el correo de todo el equipo; al cirujano/a no se le envía aviso.
 - **Agregar varias**: copie desde su planilla filas con 9 columnas en este orden: Pabellón, Hora, Procedimiento y
   los 6 cargos, y péguelas con Ctrl+V. La vista previa dice qué fila se agrega y por qué se omiten las demás (sin
   pabellón, hora no reconocida, datos del paciente o igual a otra ya ingresada). Horas de 1 a 7 = de la tarde.
 
 ## Reglas
-- Un correo por persona y día con todas sus cirugías: hora estimada, pabellón, especialidad, cargo y procedimiento.
+- Un correo por persona y día con todas sus cirugías: hora estimada, pabellón, especialidad, cargo y procedimiento;
+  bajo cada cirugía, si se conocen, el **cirujano/a** y los **insumos**.
 - **Del paciente solo se usa el procedimiento**: nombre, RUT, ficha, edad y diagnóstico nunca se leen ni se guardan.
+  De la planilla también se toman la línea del cirujano/a («DR./DRA.») y la de insumos (las que van entre el
+  procedimiento y el cirujano). Si la línea de insumos trae datos de salud del paciente (alergia, aislamiento,
+  infección…), **se omite entera** y queda en «Revisar en la tabla»: escriba a mano solo los materiales (ej.
+  «Insumos libres de látex»). El formulario rechaza esos datos con el mismo filtro.
   El Excel se procesa en memoria y no se guarda.
 - Al cirujano no se le avisa; tampoco a cargos “POR CONFIRMAR”. La parte final de la tabla (turnos de anestesia,
   recuperación, arco C…) se muestra, pero no se incluye.

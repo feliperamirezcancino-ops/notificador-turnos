@@ -17,6 +17,7 @@ GRUPOS = [
     ("columnas", "🔀", "Nombres cruzados entre las columnas B y D", False),
     ("sin_pareja", "🧩", "Equipo o cirugía sin pareja", False),
     ("hora_no_reconocida", "❓", "Horas no reconocidas", False),
+    ("insumos_omitidos", "🩺", "Insumos con posibles datos del paciente", False),
     ("por_confirmar", "⏳", "Cargos por confirmar", True),
 ]
 
@@ -111,6 +112,11 @@ def agrupar(datos: dict[str, Any]) -> list[dict[str, Any]]:
         elif o["tipo"] == "hora_no_reconocida":
             items.append(_item("hora_no_reconocida", _titulo(o), f"No se entendió la hora «{o['hora_texto']}».",
                                "Se trató como cirugía sin hora (horario de turno)."))
+        elif o["tipo"] == "insumos_omitidos":
+            items.append(_item("insumos_omitidos", _titulo(o),
+                               "La línea de insumos parece traer datos de salud del paciente (alergia, aislamiento…).",
+                               "No se guardó ni se envía. Si hace falta, escriba solo los materiales en "
+                               "«Ingreso de información» (ej.: «Insumos libres de látex»)."))
     items += _cruzadas([o for o in obs if o["tipo"] == "columnas"])
     for p in datos.get("pendientes", []):
         items.append(_item("por_confirmar", f"{_filas([p['fila']])} · {p['pabellon']}",

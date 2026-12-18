@@ -11,9 +11,11 @@ Estructura esperada (columnas A-D):
   "ANESTESISTA:" (o cuando un cargo se repite) y cubre las cirugías siguientes del bloque.
 - Al final hay secciones de formato libre (turnos de anestesia, recuperación, arco C...): no se importan.
 
-Protección de datos del paciente (Ley 20.584 y Ley 19.628): de cada cirugía solo se conserva el
-PROCEDIMIENTO. Nombre, RUT, ficha, edad, diagnóstico e indicaciones clínicas nunca salen de esta
-función, y el Excel original no se guarda en el servidor.
+Protección de datos del paciente (Ley 20.584 y Ley 19.628): de cada cirugía solo se conservan el
+PROCEDIMIENTO, el CIRUJANO (personal, no paciente) y los INSUMOS (cajas, equipos, materiales). Nombre, RUT,
+ficha, edad, diagnóstico e indicaciones clínicas nunca salen de esta función: si la línea de insumos parece
+traer datos de salud del paciente (alergias, aislamiento, infecciones…), se omite entera y se avisa.
+El Excel original no se guarda en el servidor.
 """
 from __future__ import annotations
 
@@ -164,6 +166,31 @@ def _es_cirujano(linea: str) -> bool:
     return bool(re.match(r"^dra?\b", normalizar(linea)))
 
 
+# Palabras que delatan datos de salud del paciente en la línea de insumos (texto ya normalizado).
+# Ante la duda se omite la línea completa: es preferible escribir los materiales a mano a guardar un dato de salud.
+SALUD_PACIENTE = re.compile(
+    r"\b(alergi\w*|alergic\w*|aislamiento|aislad[oa]s?|vih|vhb|vhc|hepatitis|tbc|tuberculosis|kpc|sarm|mrsa|"
+    r"covid\w*|embarazad\w*|diabet\w*|hipertens\w*|anticoagulad\w*|marcapaso\w*|infeccion\w*|infectad\w*|"
+    r"portador\w*|contagi\w*)\b")
+
+
+def detalle_de(lineas: list[str]) -> tuple[str | None, str | None, bool]:
+    """De las líneas de una cirugía: (cirujano, insumos, insumos_omitidos).
+    Orden habitual: paciente, diagnóstico, procedimiento, insumos (1 o más líneas), cirujanos.
+    Los insumos solo se toman si la estructura es clara (hay línea de paciente); si traen datos del
+    paciente se omiten y insumos_omitidos es True."""
+    if not lineas or normalizar(lineas[0]).startswith("paciente por informar"):
+        return None, None, False
+    cirujano = " / ".join(" ".join(x.split()) for x in lineas if _es_cirujano(x)) or None
+    if not LINEA_PACIENTE.search(lineas[0]):
+        return cirujano, None, False
+    resto = [x for x in lineas if not LINEA_PACIENTE.search(x) and not _es_cirujano(x) and "***" not in x]
+    insumos = " ".join(" ".join(x.split()) for x in resto[2:]) or None  # [0] diagnóstico, [1] procedimiento
+    if insumos and (SALUD_PACIENTE.search(normalizar(insumos)) or LINEA_PACIENTE.search(insumos)):
+        return cirujano, None, True
+    return cirujano, insumos, False
+
+
 def procedimiento_de(lineas: list[str]) -> str | None:
     """De las líneas de una cirugía deja SOLO el procedimiento.
     Orden habitual: paciente, diagnóstico, procedimiento, insumos/indicaciones, cirujanos.
@@ -191,7 +218,7 @@ def procedimiento_de(lineas: list[str]) -> str | None:
 # Forma de la tabla del día (todo serializable a JSON; horas como "HH:MM"):
 # {"modelo": 1, "fecha": "AAAA-MM-DD", "lugar": str|None, "no_importado": [{fila, texto}],
 #  "bloques": [{"pabellon", "especialidad_pab", "seccion",
-#               "cirugias": [{"fila", "hora_texto", "inicio", "procedimiento"}],
+#               "cirugias": [{"fila", "hora_texto", "inicio", "procedimiento", "cirujano", "insumos"}],
 #               "equipos": [{"fila", "fila_fin",
 #                            "puestos": [{"fila", "cargo", "texto", "por_confirmar",
 #                                         "personas": [{"nombre", "inicio", "termino"}]}]}],
@@ -243,12 +270,21 @@ def leer_excel(contenido: bytes) -> dict[str, Any]:
     obs_lectura: list[dict[str, Any]] = []   # observaciones que se detectan fila a fila
 
     def cerrar_bloque() -> None:
-        """Guarda el bloque leído (pabellón o sección) y deja SOLO el procedimiento de cada cirugía."""
+        """Guarda el bloque leído (pabellón o sección) y deja de cada cirugía SOLO procedimiento, cirujano e insumos."""
         if cirugias or equipos or obs_lectura:
+            leidas = []
+            for c in cirugias:
+                cirujano, insumos, omitidos = detalle_de(c["lineas"])
+                if omitidos:
+                    obs_lectura.append({
+                        "aviso": f"Fila {c['fila']}: la línea de insumos parece traer datos del paciente; no se guardó.",
+                        "observacion": {"tipo": "insumos_omitidos", "filas": [c["fila"]], "pabellon": pabellon,
+                                        "hora_texto": c["hora_texto"], "personas": []}})
+                leidas.append({"fila": c["fila"], "hora_texto": c["hora_texto"], "inicio": _hhmm(c["inicio"]),
+                               "procedimiento": procedimiento_de(c["lineas"]), "cirujano": cirujano, "insumos": insumos})
             bloques.append({
                 "pabellon": pabellon, "especialidad_pab": especialidad_pab, "seccion": seccion,
-                "cirugias": [{"fila": c["fila"], "hora_texto": c["hora_texto"], "inicio": _hhmm(c["inicio"]),
-                              "procedimiento": procedimiento_de(c["lineas"])} for c in cirugias],
+                "cirugias": leidas,
                 "equipos": [{"fila": e["fila"], "fila_fin": e["fila_fin"], "puestos": e["puestos"]} for e in equipos],
                 "observaciones_lectura": list(obs_lectura),
             })
@@ -391,11 +427,13 @@ def armar_datos(tabla: dict[str, Any]) -> dict[str, Any]:
                 vacantes.append({**v, "pabellon": pabellon, "especialidad": especialidad, "inicio": inicio_c,
                                  "termino": None, "hora_texto": c["hora_texto"],
                                  "procedimiento": c["procedimiento"], "sin_hora": inicio_c is None,
+                                 "cirujano": c.get("cirujano"), "insumos": c.get("insumos"),
                                  "fila_cirugia": c["fila"], "hora_de_cirugia": True})
             for m in equipo["miembros"]:
                 participaciones.append({**m, "pabellon": pabellon, "especialidad": especialidad,
                                         "inicio": m["inicio"] or inicio_c, "termino": m["termino"],
                                         "hora_texto": c["hora_texto"], "procedimiento": c["procedimiento"],
+                                        "cirujano": c.get("cirujano"), "insumos": c.get("insumos"),
                                         "sin_hora": inicio_c is None,
                                         # Para poder corregir la hora de esa cirugía desde la app:
                                         "fila_cirugia": c["fila"], "hora_de_cirugia": m["inicio"] is None})

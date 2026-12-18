@@ -3,6 +3,7 @@
 Reglas (decididas por el usuario):
 - Un correo por persona y día con todas sus cirugías (hora, pabellón, especialidad, cargo, procedimiento).
 - Del paciente solo se usa el procedimiento (el lector descarta nombre, RUT, ficha y diagnóstico).
+  Bajo cada cirugía van, si se conocen, el cirujano y los insumos (cajas, equipos, materiales).
 - No se reenvía un correo idéntico; si la tabla cambió para esa persona, se puede enviar la actualización.
 """
 from __future__ import annotations
@@ -124,7 +125,13 @@ def _linea(p: dict) -> str:
     partes = [hora, p["pabellon"] or "", (p["especialidad"] or "").capitalize(), p["cargo"]]
     if p.get("procedimiento") and not p["termino"]:
         partes.append(p["procedimiento"].capitalize())
-    return " · ".join(x for x in partes if x)
+    linea = " · ".join(x for x in partes if x)
+    # Detalle de la cirugía, en líneas aparte para que se lea fácil en el celular.
+    if p.get("cirujano") and not p["termino"]:
+        linea += f"\n   Cirujano/a: {p['cirujano'].title()}"
+    if p.get("insumos") and not p["termino"]:
+        linea += f"\n   Insumos: {p['insumos']}"
+    return linea
 
 
 PREFIJO_CORRECCION = "CORRECCIÓN: "
