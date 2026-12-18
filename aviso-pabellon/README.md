@@ -25,11 +25,19 @@ Pestaña **«Ingreso de información»**: para agregar cirugías sin Excel (o ad
 - La revisión es al instante: posible duplicado (mismo pabellón y hora, también contra el Excel cargado; se guarda
   solo si marca «Es otra cirugía»), persona en dos pabellones a la misma hora, cargos que faltan.
 - Lo guardado aparece en **«Enviar avisos»**: junto con el Excel del mismo día, o solo (elija el día en
-  «…o use las cirugías ingresadas a mano»). Pasa por las mismas reglas y genera los mismos correos que el Excel.
+  «…o use una tabla del día ya guardada»). Pasa por las mismas reglas y genera los mismos correos que el Excel.
 - Se guarda en `datos/tablas/AAAA-MM-DD.json` y cada cambio en `AAAA-MM-DD.historial.jsonl` (sin datos de pacientes).
 - La pestaña tiene tres vistas: **«Cirugías del día»**, **«＋ Nueva cirugía»** (el formulario) y **«Agregar varias»**.
-- **Cirugías del día**: todas las del día, a mano y de la planilla Excel cargada (estas, por ahora, solo se ven,
-  duplican y exportan). Arriba, un resumen que filtra al hacer clic (Total, Completas, Pendientes, Para revisar,
+- **La planilla se guarda al subirla** en «Enviar avisos», como «tabla del día» (sin datos del paciente; el Excel
+  mismo no se guarda). Cada cirugía queda con un ID (E-001…) y se puede editar, eliminar, revisar y deshacer como
+  las ingresadas a mano. Las que nadie toca se avisan exactamente como antes; una editada manda sobre la planilla.
+  Sin subir el archivo, «Enviar avisos» ofrece las tablas ya guardadas.
+- **Volver a subir la planilla del mismo día**: si es la misma, no pasa nada; si solo se corrieron filas, se
+  actualiza sola. Si cambian cirugías, se muestran las diferencias (iguales, nuevas, con diferencias, ya no
+  aparecen) con una casilla por cirugía y **no se cambia nada hasta presionar «Aplicar»** (mientras tanto los
+  avisos usan la tabla guardada). Por defecto: se usa la planilla nueva, se agregan las nuevas y se eliminan
+  (de forma recuperable) las que ya no aparecen; **en lo editado en la app se mantiene lo editado**.
+- **Cirugías del día**: todas las del día, a mano y de la planilla guardada. Arriba, un resumen que filtra al hacer clic (Total, Completas, Pendientes, Para revisar,
   Desde Excel, A mano, Borradores, Eliminadas); además buscador (persona, procedimiento o ID), filtro por pabellón,
   orden y vista «Tabla» o «Por pabellón». Marque filas para:
   - **Editar** (una a la vez, en el formulario). Si otra persona la cambió mientras usted editaba, no se pisan

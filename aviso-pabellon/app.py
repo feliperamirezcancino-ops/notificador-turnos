@@ -27,7 +27,7 @@ DATOS = Path(os.environ.get("AVISO_DATOS") or BASE / "datos")  # otra carpeta so
 DIRECTORIO = DATOS / "directorio.csv"
 ENVIOS = DATOS / "envios.csv"
 BANDEJA = DATOS / "bandeja_prueba.txt"
-TABLAS = DATOS / "tablas"  # tabla del día guardada (cirugías ingresadas a mano), sin datos de pacientes
+TABLAS = DATOS / "tablas"  # tabla del día guardada (planilla y cirugías ingresadas a mano), sin datos de pacientes
 
 st.set_page_config(page_title="Aviso de pabellón", page_icon="📋", layout="wide")
 config = correo.leer_config()
@@ -39,6 +39,7 @@ if not registro.handlers:  # Streamlit vuelve a ejecutar el script: se agrega un
     _h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     registro.addHandler(_h)
 modo = config["MODO"]
+DESDE = st.context.ip_address or "este computador"  # se anota en el historial de cada cambio
 
 interfaz.aplicar_estilos()
 # Nombre que aparece en el encabezado: se puede definir en .env (NOMBRE_SERVICIO=...).
@@ -156,19 +157,31 @@ with pest_enviar:
                 fecha_tabla = tabla_excel["fecha"]
             except lector.ErrorTabla as e:
                 st.error(str(e))
+        if tabla_excel:
+            # La planilla se guarda como «tabla del día» (sin datos del paciente). Si ya había una distinta
+            # para ese día, no se cambia nada hasta que el usuario revise las diferencias y presione «Aplicar».
+            try:
+                carga = tabla_dia.cargar_planilla(TABLAS, tabla_excel, archivo.name,
+                                                  st.session_state.get("ing_quien") or "", DESDE)
+                ingreso.aviso_carga(TABLAS, tabla_excel, archivo.name, carga, DESDE)
+            except tabla_dia.ErrorTablaDia as e:
+                st.error(str(e))
     else:
-        # Sin planilla: se pueden usar las cirugías ingresadas a mano en «Ingreso de información».
+        # Sin planilla: se puede usar una tabla del día ya guardada (planilla cargada antes o ingresada a mano).
         fechas_manual = tabla_dia.fechas_con_cirugias(TABLAS)
         if fechas_manual:
-            fecha_tabla = st.selectbox("…o use las cirugías ingresadas a mano para el día:", [None] + fechas_manual,
+            fecha_tabla = st.selectbox("…o use una tabla del día ya guardada:", [None] + fechas_manual,
                                        format_func=lambda f: "Elegir un día…" if f is None else avisos.fecha_larga(f))
     st.session_state["tabla_excel"] = tabla_excel  # para comparar en «Ingreso de información» (sin datos del paciente)
-    manuales = []
+    manuales, editadas = [], []
     if fecha_tabla:
         try:
-            manuales = tabla_dia.activas(tabla_dia.leer_dia(TABLAS, fecha_tabla))
-            datos = lector.armar_datos(tabla_dia.combinar(tabla_excel, fecha_tabla, manuales,
-                                                          lugar=config.get("NOMBRE_SERVICIO")))
+            dia = tabla_dia.leer_dia(TABLAS, fecha_tabla)
+            manuales = [r for r in tabla_dia.activas(dia) if r.get("origen", "manual") == "manual"]
+            editadas = [r for r in tabla_dia.activas(dia) if r.get("origen") == "excel" and r.get("editada")]
+            # Las filas de la planilla que nadie tocó salen de la planilla guardada, igual que siempre.
+            datos = lector.armar_datos(tabla_dia.tabla_para_avisos(dia, lugar=config.get("NOMBRE_SERVICIO"),
+                                                                   tabla_excel=tabla_excel))
         except (lector.ErrorTabla, tabla_dia.ErrorTablaDia) as e:
             st.error(str(e))
     if datos is not None:
@@ -218,7 +231,9 @@ with pest_enviar:
             st.markdown(" · ".join(x for x in [
                 f"**Tabla del {avisos.fecha_larga(datos['fecha'])}**", (datos.get("lugar") or "").title(),
                 f"✍️ incluye {len(manuales)} cirugía{'s' if len(manuales) != 1 else ''} ingresada"
-                f"{'s' if len(manuales) != 1 else ''} a mano" if manuales else ""] if x)
+                f"{'s' if len(manuales) != 1 else ''} a mano" if manuales else "",
+                f"✏️ {len(editadas)} de la planilla editada{'s' if len(editadas) != 1 else ''} en la app"
+                if editadas else ""] if x)
                         + "  \n:gray[Del paciente solo se usa el procedimiento; el archivo no se guarda.]")
             m1, m2, m3, m4 = st.columns(4)
             m1.metric("Personas", len(lista))
@@ -433,7 +448,7 @@ with pest_enviar:
 with pest_ingreso:
     ingreso.mostrar(TABLAS, st.session_state.get("tabla_excel"),
                     [v["nombre_en_tabla"] for v in avisos.leer_directorio(DIRECTORIO).values()],
-                    desde=st.context.ip_address or "este computador")
+                    desde=DESDE)
 
 # ---- Directorio -------------------------------------------------------------------------
 with pest_directorio:

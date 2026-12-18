@@ -1,7 +1,8 @@
-"""Tabla del día guardada en disco: cirugías ingresadas a mano (y, más adelante, las importadas).
+"""Tabla del día guardada en disco: cirugías de la planilla Excel cargada y cirugías ingresadas a mano.
 
 Un archivo por día, sin datos de pacientes:
-- datos/tablas/AAAA-MM-DD.json            -> {"modelo", "fecha", "version", "cirugias": [registro, ...]}
+- datos/tablas/AAAA-MM-DD.json            -> {"modelo", "fecha", "version", "cirugias": [registro, ...],
+                                              "excel": {"archivo", "cargada", "huella", "tabla"} (si se cargó planilla)}
 - datos/tablas/AAAA-MM-DD.historial.jsonl -> un cambio por línea (solo se agrega, nunca se borra)
 
 Registro de una cirugía:
@@ -10,6 +11,14 @@ Registro de una cirugía:
  "es_otra": bool (el usuario confirmó que no es un duplicado), "borrador": bool, "eliminada": bool,
  "origen": "manual", "como": "formulario" | "pegado" | "duplicado", "duplicada_de": id (solo copias),
  "revisados": [texto del problema, ...] (problemas que el usuario dejó como están),
+ Solo en las de la planilla (id "E-001"): "origen": "excel", "como": "planilla", "archivo", "tipo": "cirugia" | "equipo"
+ (equipo sin cirugía = turno), "clave_excel" (pabellón|hora|tipo|orden, para comparar al volver a cargar),
+ "fila_excel" (fila en la planilla guardada; None = ya no aparece en ella), "filas", "hora_texto",
+ "sin_equipo_asignado", "editada" (la app manda sobre la planilla en esa cirugía).
+
+Los avisos de las filas de la planilla que nadie tocó se arman desde la planilla guardada, exactamente como
+antes (tabla_para_avisos). Las editadas, las que ya no aparecen y las ingresadas a mano se agregan como bloques
+propios; las eliminadas y los borradores se quitan de la planilla.
  "creada": {"cuando", "quien", "desde"}, "modificada": {...}}
 
 Las cirugías se convierten a la «tabla del día» del lector (a_bloques/combinar) y pasan por las MISMAS
@@ -19,6 +28,7 @@ reglas que la planilla Excel (lector.armar_datos). Aquí solo hay reglas propias
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -175,7 +185,9 @@ def validar(reg: dict[str, Any], cirugias_dia: list[dict[str, Any]],
             # Si en la otra ya se confirmó que es una cirugía distinta, la confirmación vale para ambas.
             if r.get("pabellon") == pab and r.get("hora") == hora and not r.get("es_otra"):
                 duplicado = (f"Ya hay una cirugía en el {nombre_pab} a las {hora}"
-                             + (f" ({r['procedimiento']})" if r.get("procedimiento") else "") + f", ingresada a mano ({r['id']}).")
+                             + (f" ({r['procedimiento']})" if r.get("procedimiento") else "")
+                             + (f", de la planilla Excel ({r['id']})." if r.get("origen") == "excel"
+                                else f", ingresada a mano ({r['id']})."))
                 break
         else:
             for c in cir_excel:
@@ -249,9 +261,10 @@ def _revisar_antes_de_guardar(reg: dict[str, Any], cirugias: list[dict[str, Any]
         raise ErrorTablaDia(v["duplicado"] + " Si es otra cirugía, marque «Es otra cirugía» y vuelva a guardar.")
 
 
-def _siguiente_numero(dia: dict[str, Any]) -> int:
-    # Los números no se reutilizan: una cirugía eliminada conserva el suyo.
-    return max((int(r["id"].split("-")[1]) for r in dia["cirugias"]), default=0) + 1
+def _siguiente_numero(dia: dict[str, Any], prefijo: str = "M") -> int:
+    # Los números no se reutilizan: una cirugía eliminada conserva el suyo. M = a mano, E = de la planilla.
+    return max((int(r["id"].split("-")[1]) for r in dia["cirugias"] if r["id"].startswith(prefijo + "-")),
+               default=0) + 1
 
 
 VALORES = ("pabellon", "especialidad", "hora", "procedimiento", "equipo", "es_otra")
@@ -265,7 +278,7 @@ def crear(carpeta: Path, fecha: str, datos: dict[str, Any], quien: str, desde: s
     reg = normalizar_registro(datos)
     with _candado:
         dia = leer_dia(carpeta, fecha)
-        _revisar_antes_de_guardar(reg, dia["cirugias"], tabla_excel)
+        _revisar_antes_de_guardar(reg, *contexto(dia, tabla_excel))
         sello = {"cuando": _ahora(), "quien": quien, "desde": desde}
         reg = {"id": f"M-{_siguiente_numero(dia):03d}", **reg, "eliminada": False, "origen": "manual", "como": como,
                "creada": sello, "modificada": sello}
@@ -322,7 +335,11 @@ def modificar(carpeta: Path, fecha: str, id_registro: str, datos: dict[str, Any]
         cambios = _cambios(actual, nuevo)
         if not cambios:
             return actual, {}
-        _revisar_antes_de_guardar({**nuevo, "id": id_registro}, dia["cirugias"], tabla_excel)
+        _revisar_antes_de_guardar({**nuevo, "id": id_registro}, *contexto(dia, tabla_excel, excluir=(id_registro,)))
+        # Una fila de la planilla editada aquí deja de tomarse de la planilla: manda lo editado.
+        if actual.get("origen") == "excel" and not actual.get("editada"):
+            cambios["editada"] = [False, True]
+            actual["editada"] = True
         sello = {"cuando": _ahora(), "quien": quien, "desde": desde}
         actual.update(nuevo)
         actual["modificada"] = sello
@@ -396,7 +413,7 @@ def recuperar(carpeta: Path, fecha: str, ids: list[str], quien: str, desde: str 
             r["eliminada"] = False
             r["modificada"] = sello
             nota = None
-            if not r.get("borrador") and validar(r, dia["cirugias"], tabla_excel)["duplicado"]:
+            if not r.get("borrador") and not _vinculada(r) and validar(r, *contexto(dia, tabla_excel, excluir=(i,)))["duplicado"]:
                 r["borrador"] = True
                 nota = "volvió como borrador porque ahora hay otra cirugía en el mismo pabellón y hora"
             hechas.append((i, nota))
@@ -417,15 +434,22 @@ SUGERENCIA_DUPLICADO = "Si es la misma cirugía, elimine una de las dos. Si es o
 SUGERENCIA_SIN_EQUIPO = "Edite la cirugía y agregue el equipo, o déjela así si es correcto."
 SUGERENCIA_OTRO_PABELLON = ("Revise si la persona está bien asignada. Si de verdad participa en ambas "
                             "(por ejemplo, una después de la otra), déjelo como está.")
+SUGERENCIA_EXCEL = ("Corríjalo en «Enviar avisos» › «Revisar en la tabla», edite la cirugía aquí o, si está bien, "
+                    "déjela como está.")
 
 
 def problemas(reg: dict[str, Any], cirugias_dia: list[dict[str, Any]], tabla_excel: dict[str, Any] | None = None,
               ocupacion: tuple | None = None) -> list[dict[str, Any]]:
     """Lo que deja «Para revisar» una cirugía ingresada a mano, cada uno con la acción sugerida.
     [{"tipo": "error" | "duplicado" | "aviso", "texto", "sugerencia", "revisado": bool, "se_puede_dejar": bool}].
-    Un error no se puede «dejar como está»: hay que editar la cirugía."""
-    v = validar(reg, cirugias_dia, tabla_excel, ocupacion)
+    Un error no se puede «dejar como está»: hay que editar la cirugía.
+    Una fila de la planilla que nadie editó se revisa con las observaciones del lector (problemas_excel);
+    cirugias_dia y tabla_excel vienen de contexto(dia)."""
     revisados = set(reg.get("revisados") or [])
+    if _vinculada(reg):
+        return [{"tipo": "aviso", "texto": t, "sugerencia": SUGERENCIA_EXCEL, "revisado": t in revisados,
+                 "se_puede_dejar": True} for t in problemas_excel(reg, tabla_excel)]
+    v = validar(reg, cirugias_dia, tabla_excel, ocupacion)
     lista = [{"tipo": "error", "texto": e, "sugerencia": "Edite la cirugía para corregirlo.", "revisado": False,
               "se_puede_dejar": False} for e in v["errores"]]
     if v["duplicado"]:
@@ -438,15 +462,26 @@ def problemas(reg: dict[str, Any], cirugias_dia: list[dict[str, Any]], tabla_exc
     return lista
 
 
-def problemas_excel(fila: dict[str, Any], tabla_excel: dict[str, Any] | None) -> list[str]:
-    """Observaciones del lector sobre una fila de la planilla (las mismas de «Revisar en la tabla»), en palabras."""
+def _observaciones(tabla_excel: dict[str, Any] | None) -> list[dict[str, Any]]:
     try:
-        obs = lector.armar_datos(tabla_excel)["observaciones"] if tabla_excel else []
+        return lector.armar_datos(tabla_excel)["observaciones"] if tabla_excel else []
     except lector.ErrorTabla:
-        obs = []
+        return []
+
+
+def problemas_excel(fila: dict[str, Any], tabla_excel: dict[str, Any] | None,
+                    obs: list[dict[str, Any]] | None = None) -> list[str]:
+    """Observaciones del lector sobre una fila de la planilla (las mismas de «Revisar en la tabla»), en palabras.
+    obs: _observaciones(tabla_excel) ya calculadas (para revisar muchas filas de una vez)."""
+    obs = _observaciones(tabla_excel) if obs is None else obs
     textos = []
     for o in obs:
-        if not set(o.get("filas", [])).intersection(fila["filas"]):
+        # Lo que es de la cirugía (su hora, que no tenga equipo) se ve solo en su propia fila; lo que es del
+        # equipo (nombres cruzados, equipo sin cirugía), en todas las cirugías que usan ese equipo.
+        if o["tipo"] in ("hora", "hora_no_reconocida", "sin_equipo"):
+            if fila.get("fila") not in o.get("filas", []) and fila.get("fila_excel") not in o.get("filas", []):
+                continue
+        elif not set(o.get("filas", [])).intersection(fila["filas"]):
             continue
         if o["tipo"] == "hora":
             textos.append(f"La hora «{o['hora_texto']}» se leyó como {o['hora']}, pero la cirugía anterior del "
@@ -469,7 +504,7 @@ def problemas_excel(fila: dict[str, Any], tabla_excel: dict[str, Any] | None) ->
 # Campos que puede tocar un cambio del historial. "equipo.Cargo" es un cargo del equipo.
 NOMBRES_CAMPO = {"pabellon": "Pabellón", "especialidad": "Especialidad", "hora": "Hora", "procedimiento": "Procedimiento",
                  "es_otra": "Es otra cirugía", "borrador": "Borrador", "eliminada": "Eliminada",
-                 "revisados": "Problemas revisados"}
+                 "revisados": "Problemas revisados", "editada": "Editada en la app"}
 
 
 def nombre_campo(campo: str) -> str:
@@ -479,7 +514,7 @@ def nombre_campo(campo: str) -> str:
 def _valor(reg: dict[str, Any], campo: str) -> Any:
     if campo.startswith("equipo."):
         return (reg.get("equipo") or {}).get(campo.split(".", 1)[1], "")
-    if campo in ("es_otra", "borrador", "eliminada"):
+    if campo in ("es_otra", "borrador", "eliminada", "editada"):
         return bool(reg.get(campo))
     if campo == "revisados":
         return list(reg.get("revisados") or [])
@@ -515,15 +550,17 @@ def marcar_revisado(carpeta: Path, fecha: str, id_registro: str, texto: str, qui
         reg = _buscar(dia, id_registro)
         if reg.get("eliminada"):
             raise ErrorTablaDia(f"La cirugía {id_registro} está eliminada: recupérela antes de revisarla.")
-        v = validar(reg, dia["cirugias"], tabla_excel)
-        if v["duplicado"] == texto:
+        probs = problemas(reg, *contexto(dia, tabla_excel))
+        p = next((x for x in probs if x["texto"] == texto and x["se_puede_dejar"]), None)
+        if p and p["tipo"] == "duplicado":
             cambios = {"es_otra": [_valor(reg, "es_otra"), True]}
-        elif texto in v["avisos"]:
+        elif p:
             antes = _valor(reg, "revisados")
             if texto in antes:
                 return reg
             # Se descartan las revisiones de problemas que ya no existen (por ejemplo, tras cambiar la hora).
-            cambios = {"revisados": [antes, [t for t in antes if t in v["avisos"]] + [texto]]}
+            vigentes = {x["texto"] for x in probs if x["tipo"] == "aviso"}
+            cambios = {"revisados": [antes, [t for t in antes if t in vigentes] + [texto]]}
         else:
             raise ErrorTablaDia("Ese problema ya no está en la cirugía (puede que alguien la haya cambiado). "
                                 "Revise el detalle actualizado.")
@@ -539,9 +576,15 @@ def _cambios_evento(evento: dict[str, Any]) -> dict[str, list]:
     accion = evento.get("accion")
     if accion == "eliminar":
         return {"eliminada": [False, True]}
-    if accion in ("crear", "crear_borrador", "duplicar", "recuperar"):
+    if accion in ("crear", "crear_borrador", "duplicar", "recuperar", "importar"):
         return {"eliminada": [True, False]}
-    return {}
+    return {}  # «reimportar» sin cambios de eliminación: lo trajo la planilla, no se deshace aquí
+
+
+def _recargada_despues(historial: list[dict[str, Any]], n: int, id_registro: str) -> bool:
+    """¿La planilla se volvió a cargar después del cambio n y tocó esa cirugía? Entonces ese cambio ya no se
+    deshace: sus datos «de antes» corresponden a la planilla anterior."""
+    return any(e.get("id") == id_registro and e.get("accion") == "reimportar" for e in historial[n + 1:])
 
 
 def deshacer(carpeta: Path, fecha: str, n: int, quien: str, desde: str = "",
@@ -564,6 +607,9 @@ def deshacer(carpeta: Path, fecha: str, n: int, quien: str, desde: str = "",
         reg = _buscar(dia, evento["id"])
         if reg.get("eliminada") and "eliminada" not in cambios:
             raise ErrorTablaDia(f"La cirugía {reg['id']} está eliminada: recupérela antes de deshacer sus cambios.")
+        if _recargada_despues(historial, n, reg["id"]):
+            raise ErrorTablaDia(f"No se puede deshacer: la planilla se volvió a cargar después y actualizó la cirugía "
+                                f"{reg['id']}. Si hace falta, edítela.")
         distintos = [c for c, (_, despues) in cambios.items() if _valor(reg, c) != despues]
         if distintos:
             if all(_valor(reg, c) == antes for c, (antes, _) in cambios.items()):
@@ -577,8 +623,9 @@ def deshacer(carpeta: Path, fecha: str, n: int, quien: str, desde: str = "",
         for c, (_, valor) in nuevos.items():
             _poner(prueba, c, valor)
         nota = None
-        if not prueba.get("eliminada"):
-            v = validar(prueba, dia["cirugias"], tabla_excel)
+        # Una fila que vuelve a tomarse de la planilla se revisa con las reglas del lector, no aquí.
+        if not prueba.get("eliminada") and not _vinculada(prueba):
+            v = validar(prueba, *contexto(dia, tabla_excel, excluir=(reg["id"],)))
             if v["errores"] and not (prueba.get("borrador") and v["errores"] == ["Elija el pabellón."]):
                 raise ErrorTablaDia("No se puede deshacer: " + " ".join(v["errores"]))
             if v["duplicado"] and not prueba.get("borrador"):
@@ -605,7 +652,7 @@ def _detalle_cambios(cambios: dict[str, list]) -> list[str]:
         if campo == "revisados":
             lineas += [f"Revisado: {t}" for t in despues if t not in antes]
             lineas += [f"Vuelve a contar: {t}" for t in antes if t not in despues]
-        elif campo != "eliminada":
+        elif campo not in ("eliminada", "editada"):
             lineas.append(f"{nombre_campo(campo)}: {_valor_txt(campo, antes)} → {_valor_txt(campo, despues)}")
     return lineas
 
@@ -620,7 +667,8 @@ def _titulo_evento(e: dict[str, Any], historial: list[dict[str, Any]]) -> str:
     if accion == "duplicar":
         return f"La creó como copia de {e.get('de')} (borrador)"
     if accion == "modificar":
-        return "Modificó " + (f"{len(e['cambios'])} datos" if len(e.get("cambios", {})) != 1 else "1 dato")
+        n = len([c for c in e.get("cambios", {}) if c != "editada"])  # «editada» es una marca interna
+        return "Modificó " + (f"{n} datos" if n != 1 else "1 dato")
     if accion == "eliminar":
         return "La eliminó"
     if accion == "recuperar":
@@ -628,6 +676,15 @@ def _titulo_evento(e: dict[str, Any], historial: list[dict[str, Any]]) -> str:
     if accion == "revisar":
         return "La dejó como está (revisado)" if "es_otra" not in e.get("cambios", {}) else \
             "Marcó que es otra cirugía (no es un duplicado)"
+    if accion == "importar":
+        return (f"Se importó desde la planilla {e.get('archivo') or ''}".rstrip()
+                + (" (se eligió no agregarla: queda eliminada)" if e.get("cambios") else ""))
+    if accion == "reimportar":
+        return {"actualizada": "Se actualizó con la planilla nueva",
+                "mantenida": "La planilla nueva traía cambios: se mantuvo lo guardado",
+                "eliminada": "Ya no aparece en la planilla nueva: se eliminó",
+                "se_mantiene": "Ya no aparece en la planilla nueva: se mantiene"}.get(e.get("resultado"), "Planilla nueva") \
+            + (f" ({e['archivo']})" if e.get("archivo") else "")
     if accion == "deshacer":
         n = e.get("deshace")
         previo = historial[n] if isinstance(n, int) and 0 <= n < len(historial) else {}
@@ -642,7 +699,8 @@ def _titulo_evento(e: dict[str, Any], historial: list[dict[str, Any]]) -> str:
 
 def historial_de(carpeta: Path, fecha: str, id_registro: str) -> list[dict[str, Any]]:
     """Historial de una cirugía, del más reciente al más antiguo, en palabras:
-    [{"n", "cuando", "quien", "accion", "titulo", "detalle": [str], "deshacer": "si" | "deshecho" | "despues" | "no"}].
+    [{"n", "cuando", "quien", "accion", "titulo", "detalle": [str],
+      "deshacer": "si" | "deshecho" | "despues" | "planilla" | "no"}].
     "deshacer" dice si hoy se puede deshacer ese cambio o por qué no."""
     historial = leer_historial(carpeta, fecha)
     try:
@@ -658,6 +716,8 @@ def historial_de(carpeta: Path, fecha: str, id_registro: str) -> list[dict[str, 
             estado = "no"
         elif reg.get("eliminada") and "eliminada" not in cambios:
             estado = "no"
+        elif _recargada_despues(historial, n, id_registro):
+            estado = "planilla"
         elif all(_valor(reg, c) == d for c, (_, d) in cambios.items()):
             estado = "si"
         elif all(_valor(reg, c) == a for c, (a, _) in cambios.items()):
@@ -669,7 +729,7 @@ def historial_de(carpeta: Path, fecha: str, id_registro: str) -> list[dict[str, 
         salida.append({"n": n, "cuando": e.get("cuando", ""), "quien": e.get("quien", ""), "accion": e.get("accion"),
                        "titulo": _titulo_evento(e, historial),
                        "detalle": ([f"Problema: {e.get('problema')}"] if e.get("accion") == "revisar"
-                                   else _detalle_cambios(e.get("cambios") or {})),
+                                   else _detalle_cambios(e.get("cambios") or e.get("diferencias") or {})),
                        "deshacer": estado})
     return list(reversed(salida))
 
@@ -775,38 +835,62 @@ def filas_excel(tabla_excel: dict[str, Any] | None) -> list[dict[str, Any]]:
                     e = eq
             if e:
                 usados.add(e["fila"])
-            filas.append({"id": f"Fila {c['fila']}", "fila": c["fila"], "pabellon": pab,
+            filas.append({"id": f"Fila {c['fila']}", "fila": c["fila"], "pabellon": pab, "tipo": "cirugia",
                           "especialidad": b.get("seccion") or b.get("especialidad_pab"), "hora": c["inicio"],
                           "hora_texto": c["hora_texto"], "procedimiento": c["procedimiento"], "equipo": equipo_de(e),
                           "origen": "excel", "sin_equipo_asignado": e is None,
                           "filas": [c["fila"], *(range(e["fila"], e["fila_fin"] + 1) if e else [])]})
         for e in b["equipos"]:
             if e["fila"] not in usados:
-                filas.append({"id": f"Fila {e['fila']}", "fila": e["fila"], "pabellon": pab,
+                filas.append({"id": f"Fila {e['fila']}", "fila": e["fila"], "pabellon": pab, "tipo": "equipo",
                               "especialidad": b.get("seccion") or b.get("especialidad_pab"), "hora": None,
                               "hora_texto": "", "procedimiento": None, "equipo": equipo_de(e),
                               "origen": "excel", "sin_equipo_asignado": False,
                               "filas": list(range(e["fila"], e["fila_fin"] + 1))})
+    # Clave para reconocer la misma cirugía al volver a cargar la planilla: pabellón, hora y orden
+    # (no la fila, que cambia si se agregan filas arriba).
+    conteo: dict[str, int] = {}
+    for f in filas:
+        base = f"{f['pabellon']}|{f['hora'] or 'sin hora'}|{f['tipo']}"
+        conteo[base] = conteo.get(base, 0) + 1
+        f["clave"] = f"{base}|{conteo[base]}"
     return filas
 
 
-def estados(cirugias: list[dict[str, Any]], tabla_excel: dict[str, Any] | None = None) -> dict[str, str]:
+def _estado_excel(fila: dict[str, Any], tabla_excel: dict[str, Any] | None, obs: list[dict[str, Any]]) -> str:
+    """Una fila de la planilla queda «Para revisar» si el lector dejó una observación en sus filas (la misma que
+    aparece en «Revisar en la tabla» al enviar) que no se dejó como está; si no, se ve si su equipo está completo."""
+    revisados = set(fila.get("revisados") or [])
+    if fila.get("borrador"):
+        return "borrador"
+    if [t for t in problemas_excel(fila, tabla_excel, obs) if t not in revisados] or fila.get("sin_equipo_asignado"):
+        return "para_revisar"
+    return "pendiente" if any(not _personas(fila["equipo"][c]) for c in CARGOS_EQUIPO) else "completa"
+
+
+def estados_del_dia(dia: dict[str, Any], tabla_excel: dict[str, Any] | None = None) -> dict[str, str]:
     """Estado de cada cirugía del día (a mano y de la planilla), calculado de una vez: id -> estado.
-    Una fila de la planilla queda «Para revisar» si el lector dejó una observación en sus filas (la misma que
-    aparece en «Revisar en la tabla» al enviar); si no, se ve si su equipo está completo."""
-    ocupacion = _ocupacion_excel(tabla_excel)
-    try:
-        observadas = {n for o in lector.armar_datos(tabla_excel)["observaciones"] for n in o.get("filas", [])} if tabla_excel else set()
-    except lector.ErrorTabla:
-        observadas = set()
+    tabla_excel: planilla cargada pero no guardada (solo se usa si el día no tiene planilla guardada)."""
+    otras, excel = contexto(dia, tabla_excel)
+    ocupacion = _ocupacion_excel(excel)
+    obs = _observaciones(excel)
     res = {}
-    for r in cirugias:
-        res[r["id"]] = "eliminada" if r.get("eliminada") else validar(r, cirugias, tabla_excel, ocupacion)["estado"]
-    for f in filas_excel(tabla_excel):
-        faltan = [c for c in CARGOS_EQUIPO if not _personas(f["equipo"][c])]
-        res[f["id"]] = ("para_revisar" if len(faltan) == len(CARGOS_EQUIPO) or f["sin_equipo_asignado"]
-                        or observadas.intersection(f["filas"]) else "pendiente" if faltan else "completa")
+    for r in dia["cirugias"]:
+        if r.get("eliminada"):
+            res[r["id"]] = "eliminada"
+        elif _vinculada(r):
+            res[r["id"]] = _estado_excel(r, excel, obs)
+        else:
+            res[r["id"]] = validar(r, otras, excel, ocupacion)["estado"]
+    if not dia.get("excel"):
+        for f in filas_excel(tabla_excel):
+            res[f["id"]] = _estado_excel(f, tabla_excel, obs)
     return res
+
+
+def estados(cirugias: list[dict[str, Any]], tabla_excel: dict[str, Any] | None = None) -> dict[str, str]:
+    """Igual que estados_del_dia, para una lista de cirugías a mano y una planilla en memoria."""
+    return estados_del_dia({"cirugias": cirugias}, tabla_excel)
 
 
 # ---- Hacia las reglas comunes (lector) ----------------------------------------------------
@@ -844,3 +928,282 @@ def combinar(tabla_excel: dict[str, Any] | None, fecha: str, cirugias: list[dict
     """Tabla del día con lo de la planilla (si hay) más las cirugías ingresadas a mano."""
     base = tabla_excel or {"modelo": lector.MODELO, "fecha": fecha, "lugar": lugar, "bloques": [], "no_importado": []}
     return {**base, "bloques": list(base["bloques"]) + a_bloques(cirugias)}
+
+
+# ---- Planilla guardada como tabla del día (etapa 8) ---------------------------------------------------
+
+def _vinculada(reg: dict[str, Any]) -> bool:
+    """Fila de la planilla que se sigue tomando de la planilla guardada (nadie la editó y sigue apareciendo)."""
+    return reg.get("origen") == "excel" and reg.get("fila_excel") is not None and not reg.get("editada")
+
+
+def _equipo_asignado(cirugia: dict[str, Any], equipos: list[dict[str, Any]]) -> dict[str, Any] | None:
+    # Misma regla que el lector: el último equipo que empieza en la fila de la cirugía o antes.
+    elegido = None
+    for e in equipos:
+        if e["fila"] <= cirugia["fila"]:
+            elegido = e
+    return elegido
+
+
+def _excel_efectiva(dia: dict[str, Any], excluir: tuple = ()) -> dict[str, Any]:
+    """La planilla guardada sin las filas que ya no se toman de ella: eliminadas, borradores, editadas en la
+    app (y las de `excluir`, por ejemplo la que se está editando). Al quitar una cirugía se quita también su
+    equipo si ninguna otra lo usa: si no, el lector lo trataría como turno sin hora y avisaría igual."""
+    tabla = dia["excel"]["tabla"]
+    quitar_cir, quitar_eq = set(), set()
+    for r in dia["cirugias"]:
+        if r.get("origen") != "excel" or r.get("fila_excel") is None:
+            continue
+        if r.get("eliminada") or r.get("borrador") or r.get("editada") or r["id"] in excluir:
+            (quitar_eq if r.get("tipo") == "equipo" else quitar_cir).add(r["fila_excel"])
+    if not quitar_cir and not quitar_eq:
+        return tabla
+    bloques = []
+    for b in tabla["bloques"]:
+        cirugias = [c for c in b["cirugias"] if c["fila"] not in quitar_cir]
+        usados_antes = {e["fila"] for c in b["cirugias"] if (e := _equipo_asignado(c, b["equipos"]))}
+        usados_ahora = {e["fila"] for c in cirugias if (e := _equipo_asignado(c, b["equipos"]))}
+        equipos = [e for e in b["equipos"] if e["fila"] not in quitar_eq
+                   and not (e["fila"] in usados_antes and e["fila"] not in usados_ahora)]
+        quitadas = ({c["fila"] for c in b["cirugias"] if c["fila"] in quitar_cir}
+                    | {n for e in b["equipos"] if e not in equipos for n in range(e["fila"], e["fila_fin"] + 1)})
+        observaciones = [o for o in b.get("observaciones_lectura", [])
+                         if not (o["observacion"].get("filas") and set(o["observacion"]["filas"]) <= quitadas)]
+        bloques.append({**b, "cirugias": cirugias, "equipos": equipos, "observaciones_lectura": observaciones})
+    return {**tabla, "bloques": bloques}
+
+
+def contexto(dia: dict[str, Any], tabla_excel: dict[str, Any] | None = None,
+             excluir: tuple = ()) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """Con qué se compara una cirugía al validarla: (otras cirugías, planilla).
+    Con planilla guardada, sus filas sin editar se representan con la planilla (como siempre) y no como
+    registros, para no compararlas dos veces. Sin planilla guardada se usa la que esté cargada en memoria."""
+    if dia.get("excel"):
+        return [r for r in dia["cirugias"] if not _vinculada(r) or r["id"] in excluir], _excel_efectiva(dia, excluir)
+    return list(dia["cirugias"]), tabla_excel
+
+
+def tabla_para_avisos(dia: dict[str, Any], lugar: str | None = None,
+                      tabla_excel: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Tabla del día para lector.armar_datos: la planilla guardada (sin lo que ya no se toma de ella) más las
+    cirugías propias de la app. Si nadie tocó nada, es idéntica a la planilla más lo ingresado a mano."""
+    if not dia.get("excel"):
+        return combinar(tabla_excel, dia["fecha"], activas(dia), lugar)
+    base = _excel_efectiva(dia)
+    propias = [r for r in activas(dia) if not _vinculada(r)]
+    return {**base, "bloques": list(base["bloques"]) + a_bloques(propias)}
+
+
+def huella(tabla: dict[str, Any]) -> str:
+    """Identifica el contenido de una planilla leída (para saber si se volvió a subir la misma)."""
+    return hashlib.sha256(json.dumps(tabla, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _contenido(f: dict[str, Any]) -> tuple:
+    # Lo que se compara entre dos versiones de la misma fila (la hora ya es parte de la clave).
+    return (f.get("especialidad"), f.get("procedimiento"), tuple(sorted((f.get("equipo") or {}).items())))
+
+
+def _desde_planilla(f: dict[str, Any]) -> dict[str, Any]:
+    """Campos de una cirugía tomados de una fila de la planilla, limpios igual que al ingresarlos a mano."""
+    return {k: v for k, v in normalizar_registro(f).items() if k not in ("es_otra", "borrador")}
+
+
+def _registro_excel(dia: dict[str, Any], f: dict[str, Any], archivo: str, sello: dict[str, str]) -> dict[str, Any]:
+    return {"id": f"E-{_siguiente_numero(dia, 'E'):03d}", **_desde_planilla(f), "es_otra": False, "borrador": False,
+            "eliminada": False, "origen": "excel", "como": "planilla", "archivo": archivo, "tipo": f["tipo"],
+            "clave_excel": f["clave"], "fila_excel": f["fila"], "filas": f["filas"], "hora_texto": f["hora_texto"],
+            "sin_equipo_asignado": f["sin_equipo_asignado"], "editada": False, "creada": sello, "modificada": sello}
+
+
+def _titulo_fila(f: dict[str, Any]) -> str:
+    pab = f"Pabellón {f['pabellon']}" if isinstance(f["pabellon"], int) else str(f["pabellon"] or "Sin pabellón")
+    return " · ".join([pab, f["hora"] or "turno sin hora", f.get("procedimiento") or "—"])
+
+
+def _diferencias(antes: dict[str, Any], despues: dict[str, Any]) -> dict[str, list]:
+    """Campo -> [antes, después] entre dos versiones de una fila (mismo formato que el historial)."""
+    a, d = _desde_planilla(antes), _desde_planilla(despues)
+    return _cambios(a, d)
+
+
+def _registros_por_clave(dia: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Registros de la planilla por su clave: los vinculados y también los que dejaron de aparecer pero se
+    mantuvieron (si la fila vuelve en una planilla posterior, se reconoce y no se duplica)."""
+    por_clave = {r["clave_excel"]: r for r in dia["cirugias"]
+                 if r.get("origen") == "excel" and r.get("fila_excel") is None and not r.get("eliminada")}
+    por_clave.update({r["clave_excel"]: r for r in dia["cirugias"]
+                      if r.get("origen") == "excel" and r.get("fila_excel") is not None})
+    return por_clave
+
+
+def comparar_planilla(carpeta: Path, tabla: dict[str, Any]) -> dict[str, Any]:
+    """Compara una planilla recién leída con la guardada para su fecha.
+    {"tipo": "nueva" | "igual" | "diferencias", "huella_guardada", "guardada": {...}, "iguales": n,
+     "cambios": [{"clave", "categoria": "distinta" | "nueva" | "no_aparece", "id", "editada", "titulo",
+                  "detalle": [str], "por_defecto": bool}]}
+    por_defecto: usar la planilla nueva (distinta), agregar (nueva) o eliminar (no_aparece). En lo editado
+    en la app, por defecto se mantiene lo editado (D9)."""
+    dia = leer_dia(carpeta, tabla["fecha"])
+    guardada = dia.get("excel")
+    if not guardada:
+        return {"tipo": "nueva"}
+    if guardada["huella"] == huella(tabla):
+        return {"tipo": "igual", "guardada": guardada}
+    viejas = {f["clave"]: f for f in filas_excel(guardada["tabla"])}
+    nuevas = {f["clave"]: f for f in filas_excel(tabla)}
+    registros = _registros_por_clave(dia)
+    cambios, iguales = [], 0
+    for clave, f in nuevas.items():
+        r = registros.get(clave, {})
+        if clave not in viejas and not r:
+            cambios.append({"clave": clave, "categoria": "nueva", "id": None, "editada": False,
+                            "titulo": _titulo_fila(f), "detalle": [], "por_defecto": True})
+            continue
+        # Versión anterior: la de la planilla guardada o, si había dejado de aparecer, la que quedó guardada.
+        vieja = viejas.get(clave) or r
+        suelta = clave not in viejas
+        if _contenido(vieja) == _contenido(f) and not suelta:
+            iguales += 1
+        elif _contenido(vieja) == _contenido(f):
+            cambios.append({"clave": clave, "categoria": "distinta", "id": r.get("id"), "editada": False,
+                            "titulo": _titulo_fila(f), "detalle": ["Vuelve a aparecer en la planilla, sin cambios."],
+                            "por_defecto": True})
+        else:
+            editada = bool(r.get("editada")) or suelta
+            # En lo editado se muestra qué se perdería al usar la planilla nueva (lo guardado -> lo nuevo);
+            # en lo demás, qué cambió entre la planilla anterior y la nueva.
+            cambios.append({"clave": clave, "categoria": "distinta", "id": r.get("id"), "editada": editada,
+                            "titulo": _titulo_fila(r if r else f),
+                            "detalle": (["Vuelve a aparecer en la planilla."] if suelta else [])
+                            + _detalle_cambios(_diferencias(r if editada else vieja, f)), "por_defecto": not editada})
+    for clave, f in viejas.items():
+        r = registros.get(clave, {})
+        if clave not in nuevas and not r.get("eliminada"):
+            cambios.append({"clave": clave, "categoria": "no_aparece", "id": r.get("id"), "editada": bool(r.get("editada")),
+                            "titulo": _titulo_fila(f), "detalle": [], "por_defecto": not r.get("editada")})
+    return {"tipo": "diferencias", "huella_guardada": guardada["huella"], "guardada": guardada,
+            "iguales": iguales, "cambios": cambios}
+
+
+def importar(carpeta: Path, tabla: dict[str, Any], archivo: str, quien: str = "", desde: str = "") -> list[dict[str, Any]]:
+    """Primera carga de la planilla de un día: se guarda la tabla del día y cada fila queda como registro E-NNN."""
+    quien = " ".join((quien or "").split()) or "Carga de planilla"
+    with _candado:
+        dia = leer_dia(carpeta, tabla["fecha"])
+        if dia.get("excel"):
+            raise ErrorTablaDia("Ya hay una planilla guardada para este día: se compara en vez de cargarla de nuevo.")
+        sello = {"cuando": _ahora(), "quien": quien, "desde": desde}
+        creados = []
+        for f in filas_excel(tabla):
+            r = _registro_excel(dia, f, archivo, sello)
+            dia["cirugias"].append(r)
+            creados.append(r)
+        dia["excel"] = {"archivo": archivo, "cargada": sello, "huella": huella(tabla), "tabla": tabla}
+        dia["version"] = dia.get("version", 0) + 1
+        _escribir(carpeta, dia)
+        for r in creados:
+            _anotar_historial(carpeta, dia["fecha"], {**sello, "id": r["id"], "accion": "importar", "archivo": archivo})
+    return creados
+
+
+def aplicar_planilla(carpeta: Path, tabla: dict[str, Any], archivo: str, decisiones: dict[str, bool],
+                     huella_guardada: str | None, quien: str = "", desde: str = "") -> dict[str, int]:
+    """Aplica una planilla nueva sobre la guardada, con lo que el usuario decidió por fila (decisiones:
+    clave -> bool; si falta una, se usa la opción por defecto). Nada se borra: lo que ya no aparece se
+    elimina de forma lógica (se puede recuperar) o se mantiene. Devuelve cuántas filas quedaron en cada caso."""
+    quien = " ".join((quien or "").split()) or "Carga de planilla"
+    with _candado:
+        dia = leer_dia(carpeta, tabla["fecha"])
+        guardada = dia.get("excel")
+        if not guardada:
+            raise ErrorTablaDia("No hay planilla guardada para este día.")
+        if huella_guardada and guardada["huella"] != huella_guardada:
+            raise ErrorTablaDia("Mientras usted revisaba, otra persona cargó otra planilla para este día. "
+                                "Revise de nuevo las diferencias antes de aplicar.")
+        viejas = {f["clave"]: f for f in filas_excel(guardada["tabla"])}
+        registros = _registros_por_clave(dia)
+        sello = {"cuando": _ahora(), "quien": quien, "desde": desde}
+        eventos: list[dict[str, Any]] = []
+        cuenta = {"actualizadas": 0, "mantenidas": 0, "agregadas": 0, "no_agregadas": 0, "eliminadas": 0, "se_mantienen": 0}
+        nuevas = filas_excel(tabla)
+        claves_nuevas = {f["clave"] for f in nuevas}
+        for f in nuevas:
+            reg = registros.get(f["clave"])
+            if reg is None:
+                agregar = decisiones.get(f["clave"], True)
+                reg = _registro_excel(dia, f, archivo, sello)
+                reg["eliminada"] = not agregar
+                dia["cirugias"].append(reg)
+                eventos.append({"id": reg["id"], "accion": "importar", "archivo": archivo,
+                                **({} if agregar else {"cambios": {"eliminada": [False, True]}})})
+                cuenta["agregadas" if agregar else "no_agregadas"] += 1
+                continue
+            # Misma cirugía: se actualiza su ubicación en la planilla nueva.
+            suelta = reg.get("fila_excel") is None
+            reg.update({"fila_excel": f["fila"], "filas": f["filas"], "hora_texto": f["hora_texto"],
+                        "sin_equipo_asignado": f["sin_equipo_asignado"], "archivo": archivo})
+            vieja = viejas.get(f["clave"]) or reg
+            if _contenido(vieja) == _contenido(f) and not suelta:
+                continue
+            if suelta and _contenido(vieja) == _contenido(f):
+                reg["editada"] = False  # volvió igual: otra vez se toma de la planilla
+                reg["modificada"] = sello
+                eventos.append({"id": reg["id"], "accion": "reimportar", "resultado": "actualizada", "archivo": archivo,
+                                "diferencias": {}})
+                cuenta["actualizadas"] += 1
+                continue
+            if decisiones.get(f["clave"], not (reg.get("editada") or suelta)):
+                dif = _cambios(reg, {**reg, **_desde_planilla(f)})
+                reg.update(_desde_planilla(f))
+                reg["editada"] = False
+                reg["modificada"] = sello
+                eventos.append({"id": reg["id"], "accion": "reimportar", "resultado": "actualizada", "archivo": archivo,
+                                "diferencias": dif})
+                cuenta["actualizadas"] += 1
+            else:
+                # Se mantiene lo guardado: desde ahora manda la app en esta cirugía.
+                reg["editada"] = True
+                reg["modificada"] = sello
+                eventos.append({"id": reg["id"], "accion": "reimportar", "resultado": "mantenida", "archivo": archivo,
+                                "diferencias": _cambios(reg, {**reg, **_desde_planilla(f)})})
+                cuenta["mantenidas"] += 1
+        for clave, reg in registros.items():
+            if clave in claves_nuevas or clave not in viejas:
+                continue
+            reg["fila_excel"] = None  # ya no está en la planilla: si sigue activa, se avisa con sus propios datos
+            if reg.get("eliminada"):
+                continue
+            reg["modificada"] = sello
+            if decisiones.get(clave, not reg.get("editada")):
+                reg["eliminada"] = True
+                eventos.append({"id": reg["id"], "accion": "reimportar", "resultado": "eliminada", "archivo": archivo,
+                                "cambios": {"eliminada": [False, True]}})
+                cuenta["eliminadas"] += 1
+            else:
+                eventos.append({"id": reg["id"], "accion": "reimportar", "resultado": "se_mantiene", "archivo": archivo})
+                cuenta["se_mantienen"] += 1
+        dia["excel"] = {"archivo": archivo, "cargada": sello, "huella": huella(tabla), "tabla": tabla}
+        dia["version"] = dia.get("version", 0) + 1
+        _escribir(carpeta, dia)
+        for e in eventos:
+            _anotar_historial(carpeta, dia["fecha"], {**sello, **e})
+    return cuenta
+
+
+def cargar_planilla(carpeta: Path, tabla: dict[str, Any], archivo: str, quien: str = "",
+                    desde: str = "") -> dict[str, Any]:
+    """Lo que pasa al subir una planilla en «Enviar avisos» (se llama en cada recarga de la página):
+    - día sin planilla guardada -> se guarda ({"tipo": "importada", "n"});
+    - la misma ya guardada -> nada ({"tipo": "igual"});
+    - distinta, pero sin cambios en las cirugías (solo filas corridas, la parte final, etc.) -> se actualiza sola
+      ({"tipo": "actualizada"});
+    - con cambios en las cirugías -> no se toca nada hasta que el usuario decida ({"tipo": "diferencias", ...})."""
+    comp = comparar_planilla(carpeta, tabla)
+    if comp["tipo"] == "nueva":
+        return {"tipo": "importada", "n": len(importar(carpeta, tabla, archivo, quien, desde))}
+    if comp["tipo"] == "diferencias" and not comp["cambios"]:
+        aplicar_planilla(carpeta, tabla, archivo, {}, comp["huella_guardada"], quien, desde)
+        return {"tipo": "actualizada"}
+    return comp

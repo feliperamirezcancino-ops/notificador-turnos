@@ -201,14 +201,19 @@ MODELO = 1
 # Las cirugías ingresadas a mano no tienen fila en el Excel: se les da una fila ficticia desde aquí
 # (M-001 -> equipo en 100010, cirugía en 100011), para que las correcciones de la app las ubiquen.
 FILA_MANUAL = 100000
+# Las cirugías de la planilla editadas en la app (E-001) se avisan con sus datos propios, desde aquí.
+FILA_EDITADA = 500000
 
 
 def fila_manual(id_registro: str) -> int:
-    return FILA_MANUAL + int(id_registro.split("-")[1]) * 10
+    prefijo, numero = id_registro.split("-")
+    return (FILA_EDITADA if prefijo == "E" else FILA_MANUAL) + int(numero) * 10
 
 
 def id_de_fila(fila: int) -> str | None:
-    """100011 -> 'M-001'; None si la fila es de la planilla Excel."""
+    """100011 -> 'M-001', 500011 -> 'E-001'; None si la fila es de la planilla Excel."""
+    if fila >= FILA_EDITADA:
+        return f"E-{(fila - FILA_EDITADA) // 10:03d}"
     return f"M-{(fila - FILA_MANUAL) // 10:03d}" if fila >= FILA_MANUAL else None
 
 

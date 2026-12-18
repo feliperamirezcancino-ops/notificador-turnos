@@ -32,8 +32,9 @@ def _frase(texto: str | None) -> str:
 
 
 def _filas(filas: list[int]) -> str:
-    if lector.id_de_fila(filas[0]):  # cirugía ingresada a mano: no tiene fila en el Excel
-        return f"Ingresada a mano ({lector.id_de_fila(filas[0])})"
+    if lector.id_de_fila(filas[0]):  # cirugía de la app: no tiene fila en el Excel
+        id_registro = lector.id_de_fila(filas[0])
+        return f"{'Editada en la app' if id_registro.startswith('E-') else 'Ingresada a mano'} ({id_registro})"
     return f"Fila {filas[0]}" if len(filas) == 1 else f"Filas {filas[0]}–{filas[-1]}"
 
 
