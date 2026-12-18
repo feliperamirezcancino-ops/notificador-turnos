@@ -39,6 +39,12 @@ Pestaña **«Ingreso de información»**: para agregar cirugías sin Excel (o ad
   - **Exportar a Excel** (las marcadas o, si no hay, todas las que se muestran).
   - **Eliminar**, con confirmación en la misma pantalla. Es lógica: deja de generar avisos y se puede **Recuperar**
     desde «Eliminadas» (si mientras tanto se ingresó otra igual, vuelve como borrador).
+- **Detalle** (marque una sola fila): origen y estado; **problemas**, cada uno con su sugerencia y el botón
+  **«Dejar como está (revisado)»** (deja de contar para «Para revisar»; en un posible duplicado equivale a marcar
+  «Es otra cirugía»); pabellón, hora y procedimiento; el equipo completo (lo que falta, en ámbar); y el
+  **historial** (quién, cuándo y qué cambió) con **«Deshacer»** por cambio. Deshacer nunca borra historia: anota un
+  cambio nuevo, que también se puede deshacer. Si esos datos se volvieron a cambiar después, hay que deshacer
+  primero lo más reciente; si al deshacer quedaría igual a otra cirugía, queda como borrador.
 - **Agregar varias**: copie desde su planilla filas con 9 columnas en este orden: Pabellón, Hora, Procedimiento y
   los 6 cargos, y péguelas con Ctrl+V. La vista previa dice qué fila se agrega y por qué se omiten las demás (sin
   pabellón, hora no reconocida, datos del paciente o igual a otra ya ingresada). Horas de 1 a 7 = de la tarde.

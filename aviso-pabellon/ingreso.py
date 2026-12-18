@@ -4,6 +4,8 @@ Tres vistas:
 - «Cirugías del día»: resumen que filtra, buscador, filtro por pabellón, orden y tabla (o vista «Por pabellón»)
   con las cirugías ingresadas a mano y las de la planilla Excel cargada. Selección múltiple para editar,
   duplicar, exportar a Excel, eliminar (con confirmación en la misma pantalla) y recuperar.
+  Al marcar una sola fila aparece su detalle: problemas (con «Dejar como está (revisado)»), equipo e
+  historial con «Deshacer» por cambio.
 - «Nueva cirugía»: formulario. También se usa para editar una cirugía ingresada a mano.
 - «Agregar varias»: pegar filas copiadas desde una planilla, con vista previa por fila.
 
@@ -215,6 +217,31 @@ def _agregar_pegadas(carpeta: Path, registros: list[dict[str, Any]], excel: dict
     ss["ing_filtro"] = "total"
 
 
+def _marcar_revisado(carpeta: Path, id_registro: str, texto: str, excel: dict | None, desde: str) -> None:
+    ss = st.session_state
+    try:
+        tabla_dia.marcar_revisado(carpeta, _fecha(), id_registro, texto, ss.get("ing_quien"), desde, excel)
+    except tabla_dia.ErrorTablaDia as e:
+        ss["ing_msg"] = ("error", str(e))
+        ss["ing_toast"] = ("⚠️", str(e))
+        return
+    ss["ing_msg"] = ("ok", f"{id_registro}: problema marcado como revisado. Queda en el historial y se puede deshacer.")
+    ss["ing_toast"] = ("✅", f"{id_registro}: marcado como revisado.")
+
+
+def _deshacer(carpeta: Path, n: int, excel: dict | None, desde: str) -> None:
+    ss = st.session_state
+    try:
+        reg, nota = tabla_dia.deshacer(carpeta, _fecha(), n, ss.get("ing_quien"), desde, excel)
+    except tabla_dia.ErrorTablaDia as e:
+        ss["ing_msg"] = ("error", str(e))
+        ss["ing_toast"] = ("⚠️", str(e))
+        return
+    texto = f"Cambio deshecho en {reg['id']}" + (f": {nota}." if nota else ". Quedó anotado en el historial.")
+    ss["ing_msg"] = ("ok", texto)
+    ss["ing_toast"] = ("↩️", texto)
+
+
 # ---- Filas de la tabla de administración ----------------------------------------------------
 
 def _pab_txt(pab: Any) -> str:
@@ -360,6 +387,8 @@ def _vista_tabla(carpeta: Path, dia: dict[str, Any], excel: dict | None, desde: 
                           column_config={"Procedimiento": st.column_config.TextColumn(width="large")})
     seleccion = [mostradas[i] for i in evento.selection.rows if i < len(mostradas)]
     _acciones(carpeta, excel, desde, seleccion, mostradas)
+    if len(seleccion) == 1:
+        _detalle(carpeta, seleccion[0], dia, excel, desde)
 
 
 def _acciones(carpeta: Path, excel: dict | None, desde: str, seleccion: list[dict], mostradas: list[dict]) -> None:
@@ -371,7 +400,7 @@ def _acciones(carpeta: Path, excel: dict | None, desde: str, seleccion: list[dic
         ids = [f["id"] for f in seleccion]
         st.markdown(f"**{_plural(len(seleccion), 'seleccionada')}:** " + ", ".join(ids[:15]) + (" …" if len(ids) > 15 else ""))
     else:
-        st.caption("Marque una o más filas (casilla a la izquierda de cada fila) para editar, duplicar o eliminar.")
+        st.caption("Marque una fila (casilla a la izquierda) para ver su detalle e historial, o varias para duplicar o eliminar.")
 
     barra = st.container(horizontal=True, gap="small")
     una = a_mano[0] if len(seleccion) == 1 and len(a_mano) == 1 else None
@@ -402,6 +431,101 @@ def _acciones(carpeta: Path, excel: dict | None, desde: str, seleccion: list[dic
             botones = st.container(horizontal=True, gap="small")
             botones.button("Sí, eliminar", type="primary", on_click=_eliminar, args=(carpeta, ids, desde))
             botones.button("Cancelar", key="ing_cancelar_eliminar", on_click=lambda: ss.pop("ing_confirmar", None))
+
+
+def _md(texto: Any) -> str:
+    """Texto tal cual en markdown: un nombre con * o _ no debe cambiar el formato."""
+    return re.sub(r"([\\`*_\[\]<>#|~$])", r"\\\1", str(texto))
+
+
+def _cuando_txt(cuando: str) -> str:
+    """'2026-12-17 14:03:22' -> '17-12 14:03'."""
+    return f"{cuando[8:10]}-{cuando[5:7]} {cuando[11:16]}" if len(cuando or "") >= 16 else (cuando or "")
+
+
+def _detalle(carpeta: Path, f: dict[str, Any], dia: dict[str, Any], excel: dict | None, desde: str) -> None:
+    """Detalle de la cirugía seleccionada: origen y estado, problemas, ubicación, equipo e historial.
+    Las acciones (Editar, Duplicar, Eliminar, Recuperar) son los botones de justo arriba."""
+    r = f["registro"]
+    manual = f["origen"] == "manual"
+    with st.container(border=True):
+        st.markdown(f"#### {f['id']} · {_pab_txt(f['pab'])} · {_md(f['hora_txt'])} — {tabla_dia.ESTADOS[f['estado']]}")
+        if manual:
+            c, m = r.get("creada") or {}, r.get("modificada") or {}
+            st.caption(f"{f['origen_txt']} · creada el {_cuando_txt(c.get('cuando', ''))} por {_md(c.get('quien', ''))}"
+                       + (f" · última modificación el {_cuando_txt(m.get('cuando', ''))} por {_md(m.get('quien', ''))}"
+                          if m and m != c else ""))
+        else:
+            filas = r.get("filas") or [r.get("fila")]
+            st.caption(f"📄 Planilla Excel · {'fila' if len(filas) == 1 else 'filas'} {min(filas)}"
+                       + (f" a {max(filas)}" if len(filas) > 1 else "")
+                       + ". Para cambiarla, corrija la planilla y vuelva a cargarla en «Enviar avisos».")
+        izq, der = st.columns([1.1, 1], gap="large")
+
+        with izq:
+            st.markdown("**Problemas**")
+            if manual:
+                if r.get("eliminada"):
+                    st.caption("Eliminada: no genera avisos. Recupérela con «↩️ Recuperar» o con «Deshacer» en el historial.")
+                    probs = []
+                else:
+                    if r.get("borrador"):
+                        st.caption("Borrador: no genera avisos. Edítela y presione «Guardar cambios» para que los genere.")
+                    probs = tabla_dia.problemas(r, dia["cirugias"], excel)
+                    if not any(not p["revisado"] for p in probs):
+                        st.caption("✅ Sin problemas por revisar.")
+                for i, p in enumerate(probs):
+                    if p["revisado"]:
+                        st.caption(f"✔️ Revisado: {_md(p['texto'])}")
+                        continue
+                    (st.warning if p["tipo"] == "aviso" else st.error)(_md(p["texto"]))
+                    st.caption("Sugerencia: " + p["sugerencia"])
+                    if p["se_puede_dejar"]:
+                        st.button("Dejar como está (revisado)", key=f"ing_rev_{f['id']}_{i}", on_click=_marcar_revisado,
+                                  args=(carpeta, f["id"], p["texto"], excel, desde),
+                                  help="El problema deja de contar para «Para revisar». Queda en el historial y se puede deshacer.")
+            else:
+                textos = tabla_dia.problemas_excel(r, excel)
+                for t in textos:
+                    st.warning(_md(t))
+                st.caption("Sugerencia: revíselo en «Enviar avisos» › «Revisar en la tabla», o corrija la planilla y "
+                           "vuelva a cargarla." if textos else "✅ Sin problemas por revisar.")
+
+            st.markdown("**Ubicación y cirugía**")
+            st.markdown(f"Pabellón: {_pab_txt(f['pab'])}" + (f" · {_md(f['esp'])}" if f["esp"] else "")
+                        + f"  \nHora: {_md(f['hora_txt']) if f['hora'] else 'turno sin hora'}"
+                        + f"  \nProcedimiento: {_md(f['proc']) if f['proc'] else '—'}")
+
+            st.markdown(f"**Equipo** ({f['equipo_n']} de 6)")
+            lineas = []
+            for cargo in CARGOS:
+                texto = (r.get("equipo") or {}).get(cargo, "")
+                if tabla_dia._personas(texto):
+                    lineas.append(f"{cargo}: {_md(texto)}")
+                else:  # lo que falta, en ámbar
+                    lineas.append(f"{cargo}: :orange[**{_md(texto) if texto else 'Falta'}**]")
+            st.markdown("  \n".join(lineas))
+
+        with der:
+            st.markdown("**Historial**")
+            if not manual:
+                st.caption("Las filas de la planilla no tienen historial aquí: sus cambios se hacen en la planilla.")
+                return
+            eventos = tabla_dia.historial_de(carpeta, _fecha(), f["id"])
+            if not eventos:
+                st.caption("Sin cambios registrados.")
+            for e in eventos:
+                texto, boton = st.columns([3.2, 1.3], vertical_alignment="center")
+                texto.markdown(f"**{_cuando_txt(e['cuando'])}** · {_md(e['quien'])}  \n{_md(e['titulo'])}"
+                               + "".join(f"  \n· {_md(d)}" for d in e["detalle"]))
+                if e["deshacer"] == "si":
+                    boton.button("↩️ Deshacer", key=f"ing_desh_{e['n']}", on_click=_deshacer,
+                                 args=(carpeta, e["n"], excel, desde),
+                                 help="Vuelve los datos a como estaban antes de este cambio. Queda anotado en el historial.")
+                elif e["deshacer"] == "deshecho":
+                    boton.caption("Deshecho")
+                elif e["deshacer"] == "despues":
+                    boton.caption("Cambiado después: deshaga primero lo más reciente")
 
 
 def _vista_formulario(carpeta: Path, dia: dict[str, Any], excel: dict | None, nombres_directorio: list[str],
@@ -449,6 +573,7 @@ def _vista_formulario(carpeta: Path, dia: dict[str, Any], excel: dict | None, no
         reg = _registro_del_formulario()
         if editando:
             reg["id"] = editando["id"]  # para no compararla consigo misma
+            reg["revisados"] = editando["antes"].get("revisados") or []
         tocado = editando or any(ss.get(k) for k in CAMPOS)
         v = tabla_dia.validar(reg, dia["cirugias"], excel)
         if v["duplicado"] or ss.get("ing_es_otra"):
@@ -569,6 +694,8 @@ def mostrar(carpeta: Path, tabla_excel: dict | None, nombres_directorio: list[st
         ss["ing_msg"] = ("info", f"Se canceló la edición de {ed['id']} porque cambió la fecha de la tabla.")
     if msg := ss.pop("ing_msg", None):
         {"ok": st.success, "error": st.error, "info": st.info}[msg[0]](msg[1])
+    if toast := ss.pop("ing_toast", None):  # las acciones del detalle quedan abajo: se confirma también aquí
+        st.toast(toast[1], icon=toast[0])
 
     n_dia = sum(not r.get("eliminada") for r in dia["cirugias"]) + len(tabla_dia.filas_excel(excel))
     ss.setdefault("ing_vista", "tabla" if n_dia else "nueva")
