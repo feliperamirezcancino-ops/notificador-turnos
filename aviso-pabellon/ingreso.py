@@ -334,6 +334,33 @@ def _a_excel(filas: list[dict[str, Any]]) -> bytes:
 
 # ---- Vistas ---------------------------------------------------------------------------------
 
+def _conteo(filas: list[dict[str, Any]]) -> dict[str, int]:
+    """Cuántas cirugías hay en cada indicador del resumen (las eliminadas solo cuentan en «Eliminadas»)."""
+    vivas = [f for f in filas if f["estado"] != "eliminada"]
+    return {"total": len(vivas), "excel": sum(f["origen"] == "excel" for f in vivas),
+            "manual": sum(f["origen"] == "manual" for f in vivas),
+            "eliminada": len(filas) - len(vivas),
+            **{k: sum(f["estado"] == k for f in vivas) for k in ("completa", "pendiente", "para_revisar", "borrador")}}
+
+
+def _filtrar(filas: list[dict[str, Any]], filtro: str, pabs: list, buscar: str, orden: str) -> list[dict[str, Any]]:
+    """Las cirugías que corresponden al indicador elegido, al pabellón y a la búsqueda, ordenadas."""
+    vivas = [f for f in filas if f["estado"] != "eliminada"]
+    if filtro == "eliminada":
+        mostradas = [f for f in filas if f["estado"] == "eliminada"]
+    elif filtro in ("excel", "manual"):
+        mostradas = [f for f in vivas if f["origen"] == filtro]
+    elif filtro == "total":
+        mostradas = vivas
+    else:
+        mostradas = [f for f in vivas if f["estado"] == filtro]
+    if pabs:
+        mostradas = [f for f in mostradas if f["pab"] in pabs or str(f["pab"]) in pabs]
+    if q := lector.normalizar(buscar):
+        mostradas = [f for f in mostradas if q in f["buscar"]]
+    return _ordenar(mostradas, orden)
+
+
 def _vista_tabla(carpeta: Path, dia: dict[str, Any], excel: dict | None, desde: str) -> None:
     ss = st.session_state
     filas = _filas_del_dia(dia, excel)
@@ -342,11 +369,7 @@ def _vista_tabla(carpeta: Path, dia: dict[str, Any], excel: dict | None, desde: 
                 "o cargue la planilla Excel en «Enviar avisos».")
         return
 
-    vivas = [f for f in filas if f["estado"] != "eliminada"]
-    conteo = {"total": len(vivas), "excel": sum(f["origen"] == "excel" for f in vivas),
-              "manual": sum(f["origen"] == "manual" for f in vivas),
-              "eliminada": len(filas) - len(vivas),
-              **{k: sum(f["estado"] == k for f in vivas) for k in ("completa", "pendiente", "para_revisar", "borrador")}}
+    conteo = _conteo(filas)
     ss.setdefault("ing_filtro", "total")
     filtro = st.segmented_control("Resumen (elija uno para filtrar)", list(FILTROS), key="ing_filtro", required=True,
                                   format_func=lambda k: f"{FILTROS[k]} · {conteo[k]}")
@@ -360,19 +383,7 @@ def _vista_tabla(carpeta: Path, dia: dict[str, Any], excel: dict | None, desde: 
     ss.setdefault("ing_modo", "Tabla")
     modo = c4.segmented_control("Vista", ["Tabla", "Por pabellón"], key="ing_modo", required=True)
 
-    if filtro == "eliminada":
-        mostradas = [f for f in filas if f["estado"] == "eliminada"]
-    elif filtro in ("excel", "manual"):
-        mostradas = [f for f in vivas if f["origen"] == filtro]
-    elif filtro == "total":
-        mostradas = vivas
-    else:
-        mostradas = [f for f in vivas if f["estado"] == filtro]
-    if pabs:
-        mostradas = [f for f in mostradas if f["pab"] in pabs or str(f["pab"]) in pabs]
-    if q := lector.normalizar(buscar):
-        mostradas = [f for f in mostradas if q in f["buscar"]]
-    mostradas = _ordenar(mostradas, orden)
+    mostradas = _filtrar(filas, filtro, pabs, buscar, orden)
     if not mostradas:
         st.info("Ninguna cirugía coincide con el resumen, el pabellón o la búsqueda elegidos.")
         return
@@ -553,6 +564,10 @@ def _vista_formulario(carpeta: Path, dia: dict[str, Any], excel: dict | None, no
     ss = st.session_state
     editando = ss.get("ing_editando")
     form, lado = st.columns([3, 2], gap="large")
+    if ss.get("ing_movil"):
+        form.button("‹ Volver", key="ing_volver_form",
+                    on_click=_cancelar_edicion if editando else ss.update,
+                    kwargs={} if editando else {"ing_vista": "tabla"})
     with form.container(border=True):
         if editando:
             a = editando["antes"]
@@ -602,7 +617,8 @@ def _vista_formulario(carpeta: Path, dia: dict[str, Any], excel: dict | None, no
         if v["duplicado"] or ss.get("ing_es_otra"):
             st.checkbox("Es otra cirugía (no es un duplicado)", key="ing_es_otra")
 
-        botones = st.container(horizontal=True, gap="small")  # en pantallas angostas pasan a la línea siguiente
+        # En pantallas angostas pasan a la línea siguiente; en la vista de celular quedan fijos abajo.
+        botones = st.container(horizontal=True, gap="small", key="ing_guardar")
         args = (carpeta, excel, desde)
         if editando:
             botones.button("Guardar cambios", type="primary", on_click=_guardar_edicion, args=(False, *args),
@@ -683,6 +699,134 @@ def _vista_varias(carpeta: Path, dia: dict[str, Any], excel: dict | None, desde:
     botones.button(f"Agregar {_plural(len(validas), 'cirugía')}", type="primary", disabled=not validas,
                    on_click=_agregar_pegadas, args=(carpeta, [r["registro"] for r in validas], excel, desde))
     botones.button("Vaciar lo pegado", on_click=lambda: ss.update(ing_pegado_n=n + 1))
+
+
+# ---- Vista de celular (etapa 9) -------------------------------------------------------------------
+
+MARCAS_CELULAR = ("iphone", "ipad", "ipod", "android", "mobile", "windows phone")
+
+# Solo se aplica con la vista de celular activa. Las clases st-key-* corresponden a contenedores con key.
+ESTILO_CELULAR = """<style>
+/* Botones y campos de 48 px de alto, cómodos para el dedo (no los íconos de ayuda «?» ni los interruptores) */
+.st-key-ing_celular button:not(label button), .st-key-ing_celular input:not([type="checkbox"]),
+.st-key-ing_celular [data-baseweb="select"] > div { min-height: 48px; }
+/* Filtros del resumen como «chips» en una sola línea que se desplaza de lado */
+.st-key-ing_chips [data-testid="stButtonGroup"] > div { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
+.st-key-ing_chips [data-testid="stButtonGroup"] button { flex: 0 0 auto; white-space: nowrap; }
+/* Barras fijas abajo: acciones del detalle y botones de guardar del formulario. Va en el envoltorio
+   (stLayoutWrapper), porque el contenedor mide lo mismo que él y no tendría espacio para quedar fijo. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-ing_barra),
+[data-testid="stLayoutWrapper"]:has(> .st-key-ing_guardar) { position: sticky; bottom: 0; z-index: 50;
+  background: #FFFFFF; padding: .5rem 0 .75rem; border-top: 1px solid #D6E0E3; }
+/* Botón flotante «＋ Nueva cirugía» */
+.st-key-ing_flotante { position: fixed; right: 16px; bottom: 20px; z-index: 60; width: auto !important; }
+.st-key-ing_celular .st-key-ing_flotante button { border-radius: 28px; min-height: 56px; padding: 0 1.25rem;
+  box-shadow: 0 4px 14px rgba(15, 118, 110, .35); }
+</style>"""
+
+
+def _parece_celular() -> bool:
+    """Se mira el navegador (User-Agent). Si se equivoca, el usuario usa el interruptor «Vista celular»."""
+    try:
+        agente = (st.context.headers.get("User-Agent") or "").lower()
+    except Exception:  # sin encabezados (por ejemplo, en pruebas): vista de computador
+        return False
+    return any(m in agente for m in MARCAS_CELULAR)
+
+
+def _motivo(f: dict[str, Any], excel: dict | None, ctx: tuple) -> str | None:
+    """El primer problema sin revisar de una cirugía «Para revisar» (se muestra en su tarjeta)."""
+    if f["estado"] != "para_revisar":
+        return None
+    if f["guardada"]:
+        pendientes = [p["texto"] for p in tabla_dia.problemas(f["registro"], *ctx) if not p["revisado"]]
+    else:
+        pendientes = tabla_dia.problemas_excel(f["registro"], excel)
+    return pendientes[0] if pendientes else None
+
+
+def _tarjeta(f: dict[str, Any], motivo: str | None) -> None:
+    with st.container(border=True):
+        st.markdown(f"**{_pab_txt(f['pab'])} · {_md(f['hora_txt'])}** — {tabla_dia.ESTADOS[f['estado']]}")
+        st.markdown(_md(f["proc"]) if f["proc"] else ":gray[Sin procedimiento]")
+        st.caption(f"Equipo {f['equipo_n']} de 6 · {f['origen_txt']} · {f['id']}")
+        if motivo:
+            st.caption(f"⚠️ {_md(motivo)}")
+        st.button("Ver detalle ›", key=f"ing_ver_{f['id']}", width="stretch",
+                  on_click=st.session_state.update, kwargs={"ing_detalle_movil": f["id"]})
+
+
+def _boton_flotante() -> None:
+    with st.container(key="ing_flotante"):
+        st.button("＋ Nueva cirugía", type="primary", key="ing_nueva_flotante",
+                  on_click=st.session_state.update, kwargs={"ing_vista": "nueva"})
+
+
+def _duplicar_celular(carpeta: Path, f: dict[str, Any], desde: str) -> None:
+    _duplicar(carpeta, [f], desde)
+    st.session_state.pop("ing_detalle_movil", None)  # vuelve a la lista, filtrada en los borradores (la copia)
+
+
+def _detalle_celular(carpeta: Path, f: dict[str, Any], dia: dict[str, Any], excel: dict | None, desde: str) -> None:
+    """Detalle en pantalla propia: «‹ Volver», el mismo detalle del computador y la barra de acciones fija abajo."""
+    ss = st.session_state
+    st.button("‹ Volver a la lista", key="ing_volver",
+              on_click=lambda: (ss.pop("ing_detalle_movil", None), ss.pop("ing_confirmar", None)))
+    _detalle(carpeta, f, dia, excel, desde)
+    with st.container(key="ing_barra"):
+        if ids := ss.get("ing_confirmar"):
+            st.warning(f"¿Eliminar {', '.join(ids)}? Dejará de generar avisos. Podrá recuperarla desde «🗑️ Eliminadas».")
+            fila = st.container(horizontal=True, gap="small")
+            fila.button("Sí, eliminar", type="primary", on_click=_eliminar, args=(carpeta, ids, desde))
+            fila.button("Cancelar", key="ing_cancelar_eliminar", on_click=lambda: ss.pop("ing_confirmar", None))
+            return
+        barra = st.container(horizontal=True, gap="small")
+        editable = f["guardada"] and f["estado"] != "eliminada"
+        if f["estado"] == "eliminada":
+            barra.button("↩️ Recuperar", type="primary", on_click=_recuperar, args=(carpeta, [f["id"]], excel, desde))
+        else:
+            barra.button("✏️ Editar", disabled=not editable, on_click=_abrir_edicion, args=(f["registro"],))
+            barra.button("⧉ Duplicar", on_click=_duplicar_celular, args=(carpeta, f, desde))
+            barra.button("🗑️ Eliminar", disabled=not editable, on_click=ss.update, kwargs={"ing_confirmar": [f["id"]]})
+        if not f["guardada"]:
+            st.caption("Fila de una planilla sin guardar: solo se puede ver y duplicar.")
+
+
+def _vista_tarjetas(carpeta: Path, dia: dict[str, Any], excel: dict | None, desde: str) -> None:
+    """Lista para celular: chips de filtro, buscador, «Más filtros» y una tarjeta por cirugía.
+    Sin selección múltiple ni pegado (poco prácticos en un teléfono)."""
+    ss = st.session_state
+    filas = _filas_del_dia(dia, excel)
+    if elegida := ss.get("ing_detalle_movil"):
+        f = next((x for x in filas if x["id"] == elegida), None)
+        if f:
+            _detalle_celular(carpeta, f, dia, excel, desde)
+            return
+        ss.pop("ing_detalle_movil", None)
+    _boton_flotante()
+    if not filas:
+        st.info(f"Todavía no hay cirugías para el {_fecha_corta(_fecha())}. Use «＋ Nueva cirugía» o cargue la "
+                "planilla Excel en «Enviar avisos».")
+        return
+    conteo = _conteo(filas)
+    ss.setdefault("ing_filtro", "total")
+    with st.container(key="ing_chips"):
+        filtro = st.segmented_control("Resumen (elija uno para filtrar)", list(FILTROS), key="ing_filtro",
+                                      required=True, format_func=lambda k: f"{FILTROS[k]} · {conteo[k]}")
+    buscar = st.text_input("Buscar", key="ing_buscar", placeholder="Persona, procedimiento o ID")
+    with st.expander("Más filtros"):
+        opciones_pab = tabla_dia.PABELLONES + sorted({str(f["pab"]) for f in filas if not isinstance(f["pab"], int)})
+        pabs = st.multiselect("Pabellón", opciones_pab, key="ing_f_pab", placeholder="Todos", format_func=_pab_txt)
+        ss.setdefault("ing_orden", ORDENES[0])
+        orden = st.selectbox("Ordenar por", ORDENES, key="ing_orden")
+    mostradas = _filtrar(filas, filtro, pabs, buscar, orden)
+    if not mostradas:
+        st.info("Ninguna cirugía coincide con el resumen, el pabellón o la búsqueda elegidos.")
+        return
+    st.caption(_plural(len(mostradas), "cirugía"))
+    ctx = tabla_dia.contexto(dia, excel)
+    for f in mostradas:
+        _tarjeta(f, _motivo(f, excel, ctx))
 
 
 # ---- Al subir una planilla en «Enviar avisos» (etapa 8) ---------------------------------------------
@@ -779,6 +923,15 @@ def aviso_carga(carpeta: Path, tabla: dict, archivo: str, carga: dict[str, Any],
 
 def mostrar(carpeta: Path, tabla_excel: dict | None, nombres_directorio: list[str], desde: str) -> None:
     ss = st.session_state
+    ss.setdefault("ing_movil", _parece_celular())  # vista de celular según el navegador; se puede cambiar
+    if ss["ing_movil"]:
+        st.html(ESTILO_CELULAR)
+    with st.container(key="ing_celular" if ss["ing_movil"] else "ing_escritorio"):
+        _mostrar(carpeta, tabla_excel, nombres_directorio, desde)
+
+
+def _mostrar(carpeta: Path, tabla_excel: dict | None, nombres_directorio: list[str], desde: str) -> None:
+    ss = st.session_state
     if "ing_fecha" not in ss:
         ss["ing_fecha"] = date.fromisoformat(tabla_excel["fecha"]) if tabla_excel else date.today()
 
@@ -792,6 +945,8 @@ def mostrar(carpeta: Path, tabla_excel: dict | None, nombres_directorio: list[st
                       on_click=lambda: (ss.update(ing_fecha=date.fromisoformat(tabla_excel["fecha"])),
                                         ss.pop("ing_vista", None)))
 
+    st.toggle("📱 Vista celular", key="ing_movil",
+              help="Tarjetas y botones grandes. Se activa sola en un teléfono; aquí la puede cambiar.")
     try:
         dia = tabla_dia.leer_dia(carpeta, _fecha())
     except tabla_dia.ErrorTablaDia as e:
@@ -825,11 +980,16 @@ def mostrar(carpeta: Path, tabla_excel: dict | None, nombres_directorio: list[st
     etiquetas = {"tabla": f"📋 Cirugías del día ({n_dia})",
                  "nueva": f"✏️ Editar {editando['id']}" if editando else "＋ Nueva cirugía",
                  "varias": "📥 Agregar varias (pegar desde Excel)"}
-    vista = st.segmented_control("Qué desea hacer", VISTAS, key="ing_vista", required=True,
-                                 format_func=etiquetas.get, label_visibility="collapsed")
+    movil = ss.get("ing_movil")
+    if movil and ss.get("ing_vista") == "varias":
+        ss["ing_vista"] = "tabla"  # pegar desde Excel no se ofrece en el celular
+    vista = st.segmented_control("Qué desea hacer", ["tabla", "nueva"] if movil else VISTAS, key="ing_vista",
+                                 required=True, format_func=etiquetas.get, label_visibility="collapsed")
     if vista == "nueva":
         _vista_formulario(carpeta, dia, excel, nombres_directorio, desde)
     elif vista == "varias":
         _vista_varias(carpeta, dia, excel, desde)
+    elif movil:
+        _vista_tarjetas(carpeta, dia, excel, desde)
     else:
         _vista_tabla(carpeta, dia, excel, desde)

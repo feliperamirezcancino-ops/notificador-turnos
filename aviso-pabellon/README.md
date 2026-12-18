@@ -37,6 +37,12 @@ Pestaña **«Ingreso de información»**: para agregar cirugías sin Excel (o ad
   aparecen) con una casilla por cirugía y **no se cambia nada hasta presionar «Aplicar»** (mientras tanto los
   avisos usan la tabla guardada). Por defecto: se usa la planilla nueva, se agregan las nuevas y se eliminan
   (de forma recuperable) las que ya no aparecen; **en lo editado en la app se mantiene lo editado**.
+- **Desde el celular**: abra la misma dirección de red local (por ejemplo `http://IP-DEL-COMPUTADOR:8200`)
+  con el teléfono conectado a la misma red. «Ingreso de información» pasa sola a la **vista celular**: tarjetas
+  con filtros, botón flotante «＋ Nueva cirugía», detalle en pantalla propia con la barra de acciones abajo y
+  botones de 48 px. No ofrece pegar desde Excel (use «Guardar y crear otra»). El interruptor «📱 Vista
+  celular» la activa o desactiva si el teléfono no se reconoce. El paquete para Windows atiende solo al mismo
+  computador, así que no sirve para el celular.
 - **Cirugías del día**: todas las del día, a mano y de la planilla guardada. Arriba, un resumen que filtra al hacer clic (Total, Completas, Pendientes, Para revisar,
   Desde Excel, A mano, Borradores, Eliminadas); además buscador (persona, procedimiento o ID), filtro por pabellón,
   orden y vista «Tabla» o «Por pabellón». Marque filas para:
