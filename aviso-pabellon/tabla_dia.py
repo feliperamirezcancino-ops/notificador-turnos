@@ -8,7 +8,8 @@ Registro de una cirugía:
 {"id": "M-001", "pabellon": 4, "especialidad": str|None, "hora": "HH:MM"|None (None = turno sin hora),
  "procedimiento": str|None, "equipo": {cargo: "NOMBRE" | "NOMBRE - NOMBRE" | "POR CONFIRMAR" | ""},
  "es_otra": bool (el usuario confirmó que no es un duplicado), "borrador": bool, "eliminada": bool,
- "origen": "manual", "creada": {"cuando", "quien", "desde"}, "modificada": {...}}
+ "origen": "manual", "como": "formulario" | "pegado" | "duplicado", "duplicada_de": id (solo copias),
+ "creada": {"cuando", "quien", "desde"}, "modificada": {...}}
 
 Las cirugías se convierten a la «tabla del día» del lector (a_bloques/combinar) y pasan por las MISMAS
 reglas que la planilla Excel (lector.armar_datos). Aquí solo hay reglas propias del ingreso manual
@@ -142,10 +143,11 @@ def _ocupacion_excel(tabla_excel: dict[str, Any] | None) -> tuple[list[dict], li
 
 
 def validar(reg: dict[str, Any], cirugias_dia: list[dict[str, Any]],
-            tabla_excel: dict[str, Any] | None = None) -> dict[str, Any]:
+            tabla_excel: dict[str, Any] | None = None, ocupacion: tuple | None = None) -> dict[str, Any]:
     """Revisa una cirugía antes de guardarla.
     Devuelve {"errores": [...] (impiden guardar), "duplicado": str|None (se guarda solo si el usuario
-    confirma que es otra cirugía), "avisos": [...], "faltan": [...], "estado": ...}."""
+    confirma que es otra cirugía), "avisos": [...], "faltan": [...], "estado": ...}.
+    ocupacion: resultado de _ocupacion_excel(tabla_excel) ya calculado (para revisar muchas cirugías de una vez)."""
     errores: list[str] = []
     avisos: list[str] = []
     pab = reg.get("pabellon")
@@ -161,7 +163,7 @@ def validar(reg: dict[str, Any], cirugias_dia: list[dict[str, Any]],
                        "Escriba solo el nombre del procedimiento.")
 
     otras = [r for r in cirugias_dia if r.get("id") != reg.get("id") and not r.get("eliminada") and not r.get("borrador")]
-    cir_excel, partes_excel = _ocupacion_excel(tabla_excel)
+    cir_excel, partes_excel = ocupacion if ocupacion is not None else _ocupacion_excel(tabla_excel)
     nombre_pab, hora = _nombre_pab(pab), reg.get("hora")
 
     # Posible duplicado: mismo pabellón y misma hora.
@@ -216,7 +218,7 @@ def validar(reg: dict[str, Any], cirugias_dia: list[dict[str, Any]],
 
 
 ESTADOS = {"completa": "🟢 Completa", "pendiente": "🟠 Pendiente", "para_revisar": "🔴 Para revisar",
-           "borrador": "⚪ Borrador"}
+           "borrador": "⚪ Borrador", "eliminada": "🗑️ Eliminada"}
 
 
 # ---- Guardar --------------------------------------------------------------------------
@@ -225,31 +227,316 @@ def _ahora() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def crear(carpeta: Path, fecha: str, datos: dict[str, Any], quien: str, desde: str = "",
-          tabla_excel: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Valida y guarda una cirugía nueva. Lanza ErrorTablaDia si no se puede guardar."""
+def _quien(quien: str | None) -> str:
     quien = " ".join((quien or "").split())
     if not quien:
         raise ErrorTablaDia("Escriba su nombre en «¿Quién ingresa?»: queda registrado en el historial.")
+    return quien
+
+
+def _revisar_antes_de_guardar(reg: dict[str, Any], cirugias: list[dict[str, Any]],
+                              tabla_excel: dict[str, Any] | None) -> None:
+    """Lo que impide guardar: errores (salvo un borrador sin pabellón) y un posible duplicado no confirmado."""
+    v = validar(reg, cirugias, tabla_excel)
+    if v["errores"] and not (reg["borrador"] and v["errores"] == ["Elija el pabellón."]):
+        raise ErrorTablaDia(" ".join(v["errores"]))
+    if v["duplicado"] and not reg["borrador"]:
+        raise ErrorTablaDia(v["duplicado"] + " Si es otra cirugía, marque «Es otra cirugía» y vuelva a guardar.")
+
+
+def _siguiente_numero(dia: dict[str, Any]) -> int:
+    # Los números no se reutilizan: una cirugía eliminada conserva el suyo.
+    return max((int(r["id"].split("-")[1]) for r in dia["cirugias"]), default=0) + 1
+
+
+VALORES = ("pabellon", "especialidad", "hora", "procedimiento", "equipo", "es_otra")
+
+
+def crear(carpeta: Path, fecha: str, datos: dict[str, Any], quien: str, desde: str = "",
+          tabla_excel: dict[str, Any] | None = None, como: str = "formulario") -> dict[str, Any]:
+    """Valida y guarda una cirugía nueva. Lanza ErrorTablaDia si no se puede guardar.
+    como: "formulario" o "pegado" (queda en el registro y en el historial)."""
+    quien = _quien(quien)
     reg = normalizar_registro(datos)
     with _candado:
         dia = leer_dia(carpeta, fecha)
-        v = validar(reg, dia["cirugias"], tabla_excel)
-        if v["errores"] and not (reg["borrador"] and v["errores"] == ["Elija el pabellón."]):
-            raise ErrorTablaDia(" ".join(v["errores"]))
-        if v["duplicado"] and not reg["borrador"]:
-            raise ErrorTablaDia(v["duplicado"] + " Si es otra cirugía, marque «Es otra cirugía» y vuelva a guardar.")
-        numero = max((int(r["id"].split("-")[1]) for r in dia["cirugias"]), default=0) + 1
+        _revisar_antes_de_guardar(reg, dia["cirugias"], tabla_excel)
         sello = {"cuando": _ahora(), "quien": quien, "desde": desde}
-        reg = {"id": f"M-{numero:03d}", **reg, "eliminada": False, "origen": "manual",
+        reg = {"id": f"M-{_siguiente_numero(dia):03d}", **reg, "eliminada": False, "origen": "manual", "como": como,
                "creada": sello, "modificada": sello}
         dia["cirugias"].append(reg)
         dia["version"] = dia.get("version", 0) + 1
         _escribir(carpeta, dia)
         _anotar_historial(carpeta, fecha, {**sello, "id": reg["id"], "accion": "crear_borrador" if reg["borrador"] else "crear",
-                                           "valores": {k: reg[k] for k in ("pabellon", "especialidad", "hora",
-                                                                           "procedimiento", "equipo", "es_otra")}})
+                                           "como": como, "valores": {k: reg[k] for k in VALORES}})
     return reg
+
+
+# ---- Administrar lo guardado (etapa 6) ---------------------------------------------------------
+
+def _buscar(dia: dict[str, Any], id_registro: str) -> dict[str, Any]:
+    for r in dia["cirugias"]:
+        if r["id"] == id_registro:
+            return r
+    raise ErrorTablaDia(f"No se encontró la cirugía {id_registro} en la tabla del {dia['fecha']}. "
+                        "Puede que la fecha haya cambiado: revise la fecha de la tabla.")
+
+
+def _cambios(actual: dict[str, Any], nuevo: dict[str, Any]) -> dict[str, list]:
+    """Campo -> [antes, después]; el equipo se compara cargo por cargo para que el historial se lea fácil."""
+    cambios: dict[str, list] = {}
+    for campo in ("pabellon", "especialidad", "hora", "procedimiento", "es_otra", "borrador"):
+        if actual.get(campo) != nuevo.get(campo):
+            cambios[campo] = [actual.get(campo), nuevo.get(campo)]
+    for cargo in CARGOS_EQUIPO:
+        antes, despues = (actual.get("equipo") or {}).get(cargo, ""), (nuevo.get("equipo") or {}).get(cargo, "")
+        if antes != despues:
+            cambios[f"equipo.{cargo}"] = [antes, despues]
+    return cambios
+
+
+def modificar(carpeta: Path, fecha: str, id_registro: str, datos: dict[str, Any], quien: str, desde: str = "",
+              tabla_excel: dict[str, Any] | None = None,
+              antes: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, list]]:
+    """Guarda los cambios de una cirugía ingresada a mano, con las mismas reglas que al crearla.
+    antes: la cirugía tal como estaba al abrirla para editar. Si otra persona la cambió entretanto,
+    no se guardan los cambios (para no pisar los de la otra persona).
+    Devuelve (cirugía, cambios); cambios vacío = no había nada que guardar."""
+    quien = _quien(quien)
+    nuevo = normalizar_registro(datos)
+    with _candado:
+        dia = leer_dia(carpeta, fecha)
+        actual = _buscar(dia, id_registro)
+        if antes is not None and actual != antes:
+            m = actual.get("modificada") or {}
+            raise ErrorTablaDia(f"{m.get('quien', 'Otra persona')} cambió la cirugía {id_registro} a las "
+                                f"{str(m.get('cuando', ''))[11:16]}, mientras usted la editaba. Sus cambios no se guardaron: "
+                                "presione «Cancelar», vuelva a abrirla y aplique sus cambios sobre los datos actuales.")
+        if actual.get("eliminada"):
+            raise ErrorTablaDia(f"La cirugía {id_registro} está eliminada: recupérela antes de editarla.")
+        cambios = _cambios(actual, nuevo)
+        if not cambios:
+            return actual, {}
+        _revisar_antes_de_guardar({**nuevo, "id": id_registro}, dia["cirugias"], tabla_excel)
+        sello = {"cuando": _ahora(), "quien": quien, "desde": desde}
+        actual.update(nuevo)
+        actual["modificada"] = sello
+        dia["version"] = dia.get("version", 0) + 1
+        _escribir(carpeta, dia)
+        _anotar_historial(carpeta, fecha, {**sello, "id": id_registro, "accion": "modificar", "cambios": cambios})
+    return actual, cambios
+
+
+def duplicar(carpeta: Path, fecha: str, originales: list[dict[str, Any]], quien: str,
+             desde: str = "") -> list[dict[str, Any]]:
+    """Copia cirugías (ingresadas a mano o de la planilla Excel). Cada copia queda como BORRADOR:
+    tiene el mismo pabellón y hora que el original, así que no genera avisos repetidos hasta que
+    se edite (otra hora u otro pabellón) y se guarde."""
+    quien = _quien(quien)
+    copias = []
+    with _candado:
+        dia = leer_dia(carpeta, fecha)
+        sello = {"cuando": _ahora(), "quien": quien, "desde": desde}
+        for o in originales:
+            reg = {"id": f"M-{_siguiente_numero(dia):03d}",
+                   **normalizar_registro({**o, "es_otra": False, "borrador": True}),
+                   "eliminada": False, "origen": "manual", "como": "duplicado", "duplicada_de": o["id"],
+                   "creada": sello, "modificada": sello}
+            dia["cirugias"].append(reg)
+            copias.append(reg)
+        if not copias:
+            return []
+        dia["version"] = dia.get("version", 0) + 1
+        _escribir(carpeta, dia)
+        for reg in copias:
+            _anotar_historial(carpeta, fecha, {**sello, "id": reg["id"], "accion": "duplicar",
+                                               "de": reg["duplicada_de"], "valores": {k: reg[k] for k in VALORES}})
+    return copias
+
+
+def eliminar(carpeta: Path, fecha: str, ids: list[str], quien: str, desde: str = "") -> list[str]:
+    """Eliminación lógica: la cirugía deja de generar avisos, pero se conserva y se puede recuperar."""
+    quien = _quien(quien)
+    with _candado:
+        dia = leer_dia(carpeta, fecha)
+        sello = {"cuando": _ahora(), "quien": quien, "desde": desde}
+        hechas = []
+        for i in ids:
+            r = _buscar(dia, i)
+            if not r.get("eliminada"):
+                r["eliminada"] = True
+                r["modificada"] = sello
+                hechas.append(i)
+        if hechas:
+            dia["version"] = dia.get("version", 0) + 1
+            _escribir(carpeta, dia)
+            for i in hechas:
+                _anotar_historial(carpeta, fecha, {**sello, "id": i, "accion": "eliminar"})
+    return hechas
+
+
+def recuperar(carpeta: Path, fecha: str, ids: list[str], quien: str, desde: str = "",
+              tabla_excel: dict[str, Any] | None = None) -> list[tuple[str, str | None]]:
+    """Deshace una eliminación. Si mientras tanto se ingresó otra cirugía igual (mismo pabellón y hora),
+    vuelve como borrador para no generar avisos repetidos. Devuelve [(id, nota o None)]."""
+    quien = _quien(quien)
+    with _candado:
+        dia = leer_dia(carpeta, fecha)
+        sello = {"cuando": _ahora(), "quien": quien, "desde": desde}
+        hechas: list[tuple[str, str | None]] = []
+        for i in ids:
+            r = _buscar(dia, i)
+            if not r.get("eliminada"):
+                continue
+            r["eliminada"] = False
+            r["modificada"] = sello
+            nota = None
+            if not r.get("borrador") and validar(r, dia["cirugias"], tabla_excel)["duplicado"]:
+                r["borrador"] = True
+                nota = "volvió como borrador porque ahora hay otra cirugía en el mismo pabellón y hora"
+            hechas.append((i, nota))
+        if hechas:
+            dia["version"] = dia.get("version", 0) + 1
+            _escribir(carpeta, dia)
+            for i, nota in hechas:
+                _anotar_historial(carpeta, fecha, {**sello, "id": i, "accion": "recuperar",
+                                                   **({"nota": nota} if nota else {})})
+    return hechas
+
+
+# ---- Pegar varias filas desde Excel -------------------------------------------------------------
+
+# Orden fijo de las columnas al pegar (9): así se copian tal cual desde una planilla.
+COLUMNAS_PEGADO = ["Pabellón", "Hora", "Procedimiento", *CARGOS_EQUIPO]
+
+
+def _celda(v: Any) -> str:
+    if v is None or (isinstance(v, float) and v != v):  # vacía o NaN
+        return ""
+    return " ".join(str(v).split())
+
+
+def _hora_pegada(texto: str) -> tuple[str | None, str | None]:
+    """(hora HH:MM o None, error o None). Vacía = turno sin hora.
+    Usa la misma regla que la planilla: las horas de 1 a 7 son de la tarde ('2' o '2H' -> 14:00)."""
+    if not texto:
+        return None, None
+    t = re.sub(r"^(\d{1,2}[:.]\d{2})[:.]\d{2}$", r"\1", texto)  # '17:00:00' (celda con formato de hora)
+    h = lector.interpretar_hora_tabla(t)
+    if h is None:
+        return None, f"Hora «{texto}» no reconocida: corríjala (ej. 17:00) o déjela vacía si es turno sin hora."
+    return h.strftime("%H:%M"), None
+
+
+def revisar_pegado(filas: list[dict[str, Any]], cirugias_dia: list[dict[str, Any]],
+                   tabla_excel: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Vista previa de las filas pegadas: cuáles se agregarían y por qué se omiten las demás.
+    Las filas totalmente vacías se ignoran. Una fila igual a otra ya ingresada (o a otra fila pegada)
+    se omite: si de verdad es otra cirugía, se ingresa con el formulario marcando «Es otra cirugía»."""
+    ocupacion = _ocupacion_excel(tabla_excel)
+    resultado: list[dict[str, Any]] = []
+    aceptadas: list[dict[str, Any]] = []
+    for n, fila in enumerate(filas, 1):
+        valores = {c: _celda(fila.get(c)) for c in COLUMNAS_PEGADO}
+        if not any(valores.values()):
+            continue
+        motivos = []
+        m = re.search(r"\d+", valores["Pabellón"])
+        pab = int(m.group()) if m else None
+        if not valores["Pabellón"]:
+            motivos.append("Falta el pabellón.")
+        elif pab is None:
+            motivos.append(f"Pabellón «{valores['Pabellón']}» no reconocido: escriba solo el número.")
+        hora, error_hora = _hora_pegada(valores["Hora"])
+        if error_hora:
+            motivos.append(error_hora)
+        reg = normalizar_registro({"pabellon": pab, "hora": hora, "procedimiento": valores["Procedimiento"],
+                                   "equipo": {c: valores[c] for c in CARGOS_EQUIPO}})
+        v = validar({**reg, "id": f"fila {n} de lo pegado"}, cirugias_dia + aceptadas, tabla_excel, ocupacion)
+        motivos += [e for e in v["errores"] if e != "Elija el pabellón."]
+        if v["duplicado"] and not motivos:
+            motivos.append(v["duplicado"] + " Si es otra cirugía, ingrésela con el formulario marcando «Es otra cirugía».")
+        if not motivos:
+            aceptadas.append({**reg, "id": f"fila {n} de lo pegado"})
+        resultado.append({"fila": n, "registro": reg, "hora_texto": valores["Hora"], "estado": v["estado"],
+                          "avisos": v["avisos"], "motivo": " ".join(motivos) or None})
+    return resultado
+
+
+def crear_pegadas(carpeta: Path, fecha: str, registros: list[dict[str, Any]], quien: str, desde: str = "",
+                  tabla_excel: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], list[str]]:
+    """Guarda las filas válidas de lo pegado (cada una con las reglas de siempre).
+    Devuelve (creadas, problemas): una fila puede fallar si otra persona guardó una igual entretanto."""
+    creadas, problemas = [], []
+    for reg in registros:
+        try:
+            creadas.append(crear(carpeta, fecha, reg, quien, desde, tabla_excel, como="pegado"))
+        except ErrorTablaDia as e:
+            if "«¿Quién ingresa?»" in str(e):
+                raise
+            problemas.append(f"Pabellón {reg.get('pabellon')} {reg.get('hora') or 'turno'}: {e}")
+    return creadas, problemas
+
+
+# ---- Vista de administración: todas las cirugías del día --------------------------------------------
+
+def filas_excel(tabla_excel: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Cirugías de la planilla Excel cargada, con el mismo formato que las ingresadas a mano (solo lectura).
+    Cada cirugía lleva el equipo que le asigna el lector (el último que empieza en su fila o antes);
+    un equipo sin cirugía con hora aparece como turno sin hora, igual que en los avisos."""
+    filas: list[dict[str, Any]] = []
+    for b in (tabla_excel or {}).get("bloques", []):
+        m = re.search(r"\d+", b.get("pabellon") or "")
+        pab = int(m.group()) if m else b.get("pabellon")
+
+        def equipo_de(e: dict[str, Any] | None) -> dict[str, str]:
+            equipo = {c: "" for c in CARGOS_EQUIPO}
+            for p in (e or {}).get("puestos", []):
+                if p["cargo"] in equipo:
+                    texto = " ".join(p["texto"].split()).upper()
+                    equipo[p["cargo"]] = f"{equipo[p['cargo']]} - {texto}" if equipo[p["cargo"]] else texto
+            return equipo
+
+        usados = set()
+        for c in b["cirugias"]:
+            e = None
+            for eq in b["equipos"]:
+                if eq["fila"] <= c["fila"]:
+                    e = eq
+            if e:
+                usados.add(e["fila"])
+            filas.append({"id": f"Fila {c['fila']}", "fila": c["fila"], "pabellon": pab,
+                          "especialidad": b.get("seccion") or b.get("especialidad_pab"), "hora": c["inicio"],
+                          "hora_texto": c["hora_texto"], "procedimiento": c["procedimiento"], "equipo": equipo_de(e),
+                          "origen": "excel", "sin_equipo_asignado": e is None,
+                          "filas": [c["fila"], *(range(e["fila"], e["fila_fin"] + 1) if e else [])]})
+        for e in b["equipos"]:
+            if e["fila"] not in usados:
+                filas.append({"id": f"Fila {e['fila']}", "fila": e["fila"], "pabellon": pab,
+                              "especialidad": b.get("seccion") or b.get("especialidad_pab"), "hora": None,
+                              "hora_texto": "", "procedimiento": None, "equipo": equipo_de(e),
+                              "origen": "excel", "sin_equipo_asignado": False,
+                              "filas": list(range(e["fila"], e["fila_fin"] + 1))})
+    return filas
+
+
+def estados(cirugias: list[dict[str, Any]], tabla_excel: dict[str, Any] | None = None) -> dict[str, str]:
+    """Estado de cada cirugía del día (a mano y de la planilla), calculado de una vez: id -> estado.
+    Una fila de la planilla queda «Para revisar» si el lector dejó una observación en sus filas (la misma que
+    aparece en «Revisar en la tabla» al enviar); si no, se ve si su equipo está completo."""
+    ocupacion = _ocupacion_excel(tabla_excel)
+    try:
+        observadas = {n for o in lector.armar_datos(tabla_excel)["observaciones"] for n in o.get("filas", [])} if tabla_excel else set()
+    except lector.ErrorTabla:
+        observadas = set()
+    res = {}
+    for r in cirugias:
+        res[r["id"]] = "eliminada" if r.get("eliminada") else validar(r, cirugias, tabla_excel, ocupacion)["estado"]
+    for f in filas_excel(tabla_excel):
+        faltan = [c for c in CARGOS_EQUIPO if not _personas(f["equipo"][c])]
+        res[f["id"]] = ("para_revisar" if len(faltan) == len(CARGOS_EQUIPO) or f["sin_equipo_asignado"]
+                        or observadas.intersection(f["filas"]) else "pendiente" if faltan else "completa")
+    return res
 
 
 # ---- Hacia las reglas comunes (lector) ----------------------------------------------------

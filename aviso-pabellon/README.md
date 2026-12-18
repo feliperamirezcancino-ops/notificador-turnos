@@ -27,7 +27,21 @@ Pestaña **«Ingreso de información»**: para agregar cirugías sin Excel (o ad
 - Lo guardado aparece en **«Enviar avisos»**: junto con el Excel del mismo día, o solo (elija el día en
   «…o use las cirugías ingresadas a mano»). Pasa por las mismas reglas y genera los mismos correos que el Excel.
 - Se guarda en `datos/tablas/AAAA-MM-DD.json` y cada cambio en `AAAA-MM-DD.historial.jsonl` (sin datos de pacientes).
-- Editar, duplicar y eliminar llegan en la siguiente etapa.
+- La pestaña tiene tres vistas: **«Cirugías del día»**, **«＋ Nueva cirugía»** (el formulario) y **«Agregar varias»**.
+- **Cirugías del día**: todas las del día, a mano y de la planilla Excel cargada (estas, por ahora, solo se ven,
+  duplican y exportan). Arriba, un resumen que filtra al hacer clic (Total, Completas, Pendientes, Para revisar,
+  Desde Excel, A mano, Borradores, Eliminadas); además buscador (persona, procedimiento o ID), filtro por pabellón,
+  orden y vista «Tabla» o «Por pabellón». Marque filas para:
+  - **Editar** (una a la vez, en el formulario). Si otra persona la cambió mientras usted editaba, no se pisan
+    sus cambios: se avisa y hay que volver a abrirla.
+  - **Duplicar**: la copia queda como **borrador** (no genera avisos repetidos) hasta que le cambie la hora o el
+    pabellón y presione «Guardar cambios».
+  - **Exportar a Excel** (las marcadas o, si no hay, todas las que se muestran).
+  - **Eliminar**, con confirmación en la misma pantalla. Es lógica: deja de generar avisos y se puede **Recuperar**
+    desde «Eliminadas» (si mientras tanto se ingresó otra igual, vuelve como borrador).
+- **Agregar varias**: copie desde su planilla filas con 9 columnas en este orden: Pabellón, Hora, Procedimiento y
+  los 6 cargos, y péguelas con Ctrl+V. La vista previa dice qué fila se agrega y por qué se omiten las demás (sin
+  pabellón, hora no reconocida, datos del paciente o igual a otra ya ingresada). Horas de 1 a 7 = de la tarde.
 
 ## Reglas
 - Un correo por persona y día con todas sus cirugías: hora estimada, pabellón, especialidad, cargo y procedimiento.
